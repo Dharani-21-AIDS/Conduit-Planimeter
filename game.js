@@ -64,6 +64,13 @@
         keysDown: new Set(),
         stepTimer: 0,
         stepInterval: 0.11, // seconds between steps when holding a key
+        hitCooldown: 0,
+      };
+
+      // Electrical voltage surge hazards
+      this.hazards = {
+        surges: [],
+        spawnTimer: 2.0,
       };
 
       // Plasma-conduit planimeter assembly
@@ -276,6 +283,7 @@
 
       if (this.mode === "active") {
         this.updatePlayer(dt);
+        this.updateHazards(dt);
       }
 
       this.render(elapsedSec);
@@ -311,6 +319,66 @@
       const lerpFactor = 1 - Math.exp(-22 * dt);
       p.renderCol += (p.col - p.renderCol) * lerpFactor;
       p.renderRow += (p.row - p.renderRow) * lerpFactor;
+
+      if (p.hitCooldown > 0) {
+        p.hitCooldown = Math.max(0, p.hitCooldown - dt);
+      }
+    }
+
+    /**
+     * Update electrical voltage surge hazards and check player collision.
+     * @param {number} dt
+     */
+    updateHazards(dt) {
+      const h = this.hazards;
+      const { cols, rows } = this.grid;
+
+      h.spawnTimer -= dt;
+      if (h.spawnTimer <= 0 && h.surges.length < 2) {
+        const isRow = Math.random() < 0.5;
+        const index = isRow
+          ? Math.floor(Math.random() * rows)
+          : Math.floor(Math.random() * cols);
+
+        h.surges.push({
+          type: isRow ? "row" : "col",
+          index,
+          phase: "warning", // "warning" | "active"
+          timer: 1.6, // 1.6s fair warning before surge activates
+        });
+        h.spawnTimer = 2.8;
+      }
+
+      for (let i = h.surges.length - 1; i >= 0; i--) {
+        const surge = h.surges[i];
+        surge.timer -= dt;
+
+        if (surge.phase === "warning" && surge.timer <= 0) {
+          surge.phase = "active";
+          surge.timer = 1.2; // 1.2s active plasma arc
+        } else if (surge.phase === "active" && surge.timer <= 0) {
+          h.surges.splice(i, 1);
+          continue;
+        }
+
+        // Collision detection when surge is active
+        if (surge.phase === "active" && this.player.hitCooldown <= 0) {
+          const hit =
+            (surge.type === "row" && this.player.row === surge.index) ||
+            (surge.type === "col" && this.player.col === surge.index);
+
+          if (hit) {
+            this.player.hitCooldown = 1.2;
+            if (window.gameHUD) {
+              const nextScore = Math.max(0, window.gameHUD.state.score - 100);
+              window.gameHUD.update({
+                score: nextScore,
+                status: "SURGE HIT!",
+              });
+            }
+          }
+        }
+      }
     }
 
     /**
@@ -1004,9 +1072,10 @@
       ctx.fillStyle = beam;
       ctx.fillRect(originX - 20, originY - 20, cols * cellSize + 40, rows * cellSize + 40);
 
-      // Render grid and planimeter assembly only inside the spotlight cone
+      // Render grid, planimeter assembly, and hazards inside the spotlight cone
       this.drawTerritoryGrid(ctx);
       this.drawPlanimeterAssembly(ctx, elapsedSec);
+      this.drawHazards(ctx, elapsedSec);
 
       ctx.restore();
 
@@ -1020,6 +1089,75 @@
       ctx.moveTo(cx, cy);
       ctx.lineTo(cx + Math.cos(angle + halfCone) * radius, cy + Math.sin(angle + halfCone) * radius);
       ctx.stroke();
+      ctx.restore();
+    }
+
+    /**
+     * Draw warning indicators and animated plasma arcs for voltage surge hazards.
+     */
+    drawHazards(ctx, elapsedSec) {
+      const { surges } = this.hazards;
+      if (surges.length === 0) return;
+
+      const { cols, rows, cellSize, originX, originY } = this.grid;
+      const gridW = cols * cellSize;
+      const gridH = rows * cellSize;
+
+      ctx.save();
+
+      for (const surge of surges) {
+        const isRow = surge.type === "row";
+        const x1 = isRow ? originX : originX + (surge.index + 0.5) * cellSize;
+        const y1 = isRow ? originY + (surge.index + 0.5) * cellSize : originY;
+        const x2 = isRow ? originX + gridW : x1;
+        const y2 = isRow ? y1 : originY + gridH;
+
+        if (surge.phase === "warning") {
+          const pulse = 0.45 + 0.45 * Math.sin(elapsedSec * 14);
+          ctx.strokeStyle = `rgba(251, 191, 36, ${pulse.toFixed(2)})`;
+          ctx.lineWidth = 2;
+          ctx.setLineDash([6, 6]);
+          ctx.beginPath();
+          ctx.moveTo(x1, y1);
+          ctx.lineTo(x2, y2);
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          // Warning endpoint badges
+          ctx.fillStyle = `rgba(251, 191, 36, ${Math.min(1, pulse + 0.2).toFixed(2)})`;
+          ctx.font = '700 11px "Segoe UI", system-ui, sans-serif';
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText("!", x1 + (isRow ? -10 : 0), y1 + (isRow ? 0 : -10));
+          ctx.fillText("!", x2 + (isRow ? 10 : 0), y2 + (isRow ? 0 : 10));
+        } else {
+          // Active animated jagged plasma arc
+          const segments = 18;
+          const jitter = cellSize * 0.22;
+
+          ctx.beginPath();
+          ctx.moveTo(x1, y1);
+          for (let s = 1; s < segments; s++) {
+            const t = s / segments;
+            const bx = x1 + (x2 - x1) * t;
+            const by = y1 + (y2 - y1) * t;
+            const offset = (Math.random() - 0.5) * 2 * jitter;
+            ctx.lineTo(isRow ? bx : bx + offset, isRow ? by + offset : by);
+          }
+          ctx.lineTo(x2, y2);
+
+          // Outer electric-cyan aura
+          ctx.strokeStyle = "rgba(56, 189, 248, 0.55)";
+          ctx.lineWidth = 7;
+          ctx.stroke();
+
+          // Inner white-hot plasma core
+          ctx.strokeStyle = "#e0f2fe";
+          ctx.lineWidth = 2;
+          ctx.stroke();
+        }
+      }
+
       ctx.restore();
     }
 

@@ -101,6 +101,36 @@
     </div>
   </div>
 
+  <!-- Pause Screen -->
+  <div id="pause-screen" class="overlay" role="dialog" aria-labelledby="pause-title" hidden>
+    <div class="menu-panel modal-panel">
+      <div class="panel-header">
+        <span class="status-dot"></span>
+        <span class="sector-tag">SYSTEM PAUSED</span>
+      </div>
+
+      <h2 id="pause-title" class="modal-title">Substation Paused</h2>
+      <p class="exit-message">
+        Grid operations suspended. Resume, restart the current level, or return to the main menu.
+      </p>
+
+      <div class="menu-actions">
+        <button id="btn-resume" class="menu-btn primary" type="button">
+          <span class="btn-prefix">01</span>
+          <span class="btn-label">Resume</span>
+        </button>
+        <button id="btn-pause-restart" class="menu-btn" type="button">
+          <span class="btn-prefix">02</span>
+          <span class="btn-label">Restart Level</span>
+        </button>
+        <button id="btn-pause-menu" class="menu-btn danger" type="button">
+          <span class="btn-prefix">03</span>
+          <span class="btn-label">Main Menu</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
   <!-- Victory Screen -->
   <div id="victory-screen" class="overlay" role="dialog" aria-labelledby="victory-title" hidden>
     <div class="menu-panel modal-panel">
@@ -193,7 +223,7 @@
     Audio: ON
   </button>
   <button id="btn-hud-menu" class="hud-menu-btn" type="button" hidden>
-    Menu (ESC)
+    Pause (ESC)
   </button>
 
   <script src="game.js"></script>

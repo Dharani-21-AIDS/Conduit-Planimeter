@@ -15,6 +15,11 @@
     nodeCore: "#38bdf8",
     nodeRing: "rgba(56, 189, 248, 0.25)",
     frameAccent: "rgba(64, 196, 255, 0.45)",
+    gridBorder: "rgba(56, 189, 248, 0.72)",
+    cellHover: "rgba(56, 189, 248, 0.18)",
+    cellCursor: "rgba(34, 211, 238, 0.85)",
+    cellActive: "rgba(14, 165, 233, 0.35)",
+    coordText: "rgba(125, 166, 201, 0.65)",
     hudText: "rgba(143, 184, 216, 0.72)",
     hudSubtle: "rgba(86, 148, 196, 0.42)",
     pulseGlow: "rgba(0, 212, 255, 0.08)",
@@ -36,6 +41,18 @@
       this.rafId = null;
       this.startTime = performance.now();
       this.mode = "menu"; // "menu" | "active"
+
+      // Coordinate-based territory grid
+      this.grid = {
+        cols: 24,
+        rows: 14,
+        cellSize: 32,
+        originX: 0,
+        originY: 0,
+        hoverCell: null, // { col, row } | null
+        cursor: { col: 0, row: 0 },
+        activeCells: new Set(),
+      };
 
       this.handleResize = this.resize.bind(this);
       this.loop = this.loop.bind(this);
@@ -69,6 +86,61 @@
       this.canvas.width = Math.floor(this.width * this.dpr);
       this.canvas.height = Math.floor(this.height * this.dpr);
       this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+
+      this.updateGridLayout();
+    }
+
+    /**
+     * Compute centered square grid dimensions within the viewport frame.
+     */
+    updateGridLayout() {
+      const { cols, rows } = this.grid;
+      const padX = 72;
+      const padTop = 128; // Leave room for the top HUD
+      const padBottom = 68;
+
+      const availW = Math.max(240, this.width - padX * 2);
+      const availH = Math.max(180, this.height - padTop - padBottom);
+      const cellSize = Math.max(16, Math.floor(Math.min(availW / cols, availH / rows)));
+
+      this.grid.cellSize = cellSize;
+      this.grid.originX = Math.floor((this.width - cols * cellSize) * 0.5);
+      this.grid.originY = Math.floor(padTop + (availH - rows * cellSize) * 0.5);
+    }
+
+    /**
+     * Convert screen coordinates to grid cell coordinates, or null if outside.
+     * @param {number} screenX
+     * @param {number} screenY
+     * @returns {{ col: number, row: number } | null}
+     */
+    screenToCell(screenX, screenY) {
+      const { cols, rows, cellSize, originX, originY } = this.grid;
+      const col = Math.floor((screenX - originX) / cellSize);
+      const row = Math.floor((screenY - originY) / cellSize);
+      if (col < 0 || col >= cols || row < 0 || row >= rows) {
+        return null;
+      }
+      return { col, row };
+    }
+
+    setHoverCell(cell) {
+      this.grid.hoverCell = cell;
+    }
+
+    moveCursor(dCol, dRow) {
+      const { cols, rows, cursor } = this.grid;
+      cursor.col = Math.max(0, Math.min(cols - 1, cursor.col + dCol));
+      cursor.row = Math.max(0, Math.min(rows - 1, cursor.row + dRow));
+    }
+
+    toggleCell(col, row) {
+      const key = `${col},${row}`;
+      if (this.grid.activeCells.has(key)) {
+        this.grid.activeCells.delete(key);
+      } else {
+        this.grid.activeCells.add(key);
+      }
     }
 
     /**
@@ -91,6 +163,9 @@
       this.drawBackground(ctx, width, height);
       this.drawGrid(ctx, width, height);
       this.drawSubstationConduits(ctx, width, height, elapsedSec);
+      if (this.mode === "active") {
+        this.drawTerritoryGrid(ctx);
+      }
       this.drawAmbientScan(ctx, width, height, elapsedSec);
       this.drawViewportFrame(ctx, width, height);
     }
@@ -234,6 +309,102 @@
         ctx.arc(pt.x, pt.y, 18, 0, Math.PI * 2);
         ctx.fill();
       }
+
+      ctx.restore();
+    }
+
+    /**
+     * Draw the bounded coordinate-based square grid for territory enclosure.
+     */
+    drawTerritoryGrid(ctx) {
+      const { cols, rows, cellSize, originX, originY, hoverCell, cursor, activeCells } =
+        this.grid;
+      const gridW = cols * cellSize;
+      const gridH = rows * cellSize;
+
+      ctx.save();
+
+      // Subtle dark backing for the playable grid area
+      ctx.fillStyle = "rgba(5, 10, 18, 0.72)";
+      ctx.fillRect(originX, originY, gridW, gridH);
+
+      // Active / selected cells
+      ctx.fillStyle = THEME.cellActive;
+      for (const key of activeCells) {
+        const [c, r] = key.split(",").map(Number);
+        ctx.fillRect(
+          originX + c * cellSize + 1,
+          originY + r * cellSize + 1,
+          cellSize - 2,
+          cellSize - 2
+        );
+      }
+
+      // Hovered cell highlight
+      if (hoverCell) {
+        ctx.fillStyle = THEME.cellHover;
+        ctx.fillRect(
+          originX + hoverCell.col * cellSize,
+          originY + hoverCell.row * cellSize,
+          cellSize,
+          cellSize
+        );
+      }
+
+      // Interior square cell lines
+      ctx.beginPath();
+      ctx.strokeStyle = "rgba(56, 189, 248, 0.22)";
+      ctx.lineWidth = 1;
+
+      for (let c = 1; c < cols; c++) {
+        const x = originX + c * cellSize + 0.5;
+        ctx.moveTo(x, originY);
+        ctx.lineTo(x, originY + gridH);
+      }
+      for (let r = 1; r < rows; r++) {
+        const y = originY + r * cellSize + 0.5;
+        ctx.moveTo(originX, y);
+        ctx.lineTo(originX + gridW, y);
+      }
+      ctx.stroke();
+
+      // Clear outer grid boundary
+      ctx.strokeStyle = THEME.gridBorder;
+      ctx.lineWidth = 2;
+      ctx.strokeRect(originX, originY, gridW, gridH);
+
+      // Coordinate labels along top & left edges
+      ctx.font = '600 10px "Segoe UI", system-ui, sans-serif';
+      ctx.fillStyle = THEME.coordText;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "bottom";
+      for (let c = 0; c < cols; c += 2) {
+        ctx.fillText(String(c).padStart(2, "0"), originX + (c + 0.5) * cellSize, originY - 5);
+      }
+
+      ctx.textAlign = "right";
+      ctx.textBaseline = "middle";
+      for (let r = 0; r < rows; r += 2) {
+        ctx.fillText(String(r).padStart(2, "0"), originX - 6, originY + (r + 0.5) * cellSize);
+      }
+
+      // Keyboard cursor highlight
+      const curX = originX + cursor.col * cellSize;
+      const curY = originY + cursor.row * cellSize;
+      ctx.strokeStyle = THEME.cellCursor;
+      ctx.lineWidth = 2;
+      ctx.strokeRect(curX + 1, curY + 1, cellSize - 2, cellSize - 2);
+
+      // Active coordinate readout
+      const focus = hoverCell || cursor;
+      ctx.textAlign = "left";
+      ctx.textBaseline = "top";
+      ctx.fillStyle = THEME.hudText;
+      ctx.fillText(
+        `CELL [${String(focus.col).padStart(2, "0")}, ${String(focus.row).padStart(2, "0")}]`,
+        originX,
+        originY + gridH + 8
+      );
 
       ctx.restore();
     }
@@ -499,6 +670,69 @@
     });
   }
 
+  /**
+   * Wire mouse and keyboard controls for the coordinate-based grid.
+   */
+  function initGridControls(app) {
+    const { canvas } = app;
+
+    canvas.addEventListener("mousemove", (event) => {
+      if (app.mode !== "active") return;
+      const rect = canvas.getBoundingClientRect();
+      const cell = app.screenToCell(event.clientX - rect.left, event.clientY - rect.top);
+      app.setHoverCell(cell);
+    });
+
+    canvas.addEventListener("mouseleave", () => {
+      app.setHoverCell(null);
+    });
+
+    canvas.addEventListener("click", (event) => {
+      if (app.mode !== "active") return;
+      const rect = canvas.getBoundingClientRect();
+      const cell = app.screenToCell(event.clientX - rect.left, event.clientY - rect.top);
+      if (!cell) return;
+      app.grid.cursor = { ...cell };
+      app.toggleCell(cell.col, cell.row);
+    });
+
+    window.addEventListener("keydown", (event) => {
+      if (app.mode !== "active") return;
+
+      switch (event.key) {
+        case "ArrowUp":
+        case "w":
+        case "W":
+          event.preventDefault();
+          app.moveCursor(0, -1);
+          break;
+        case "ArrowDown":
+        case "s":
+        case "S":
+          event.preventDefault();
+          app.moveCursor(0, 1);
+          break;
+        case "ArrowLeft":
+        case "a":
+        case "A":
+          event.preventDefault();
+          app.moveCursor(-1, 0);
+          break;
+        case "ArrowRight":
+        case "d":
+        case "D":
+          event.preventDefault();
+          app.moveCursor(1, 0);
+          break;
+        case " ":
+        case "Enter":
+          event.preventDefault();
+          app.toggleCell(app.grid.cursor.col, app.grid.cursor.row);
+          break;
+      }
+    });
+  }
+
   window.addEventListener("DOMContentLoaded", () => {
     const canvas = document.getElementById("game-canvas");
     if (!canvas) return;
@@ -509,5 +743,6 @@
 
     app.init();
     initMenu(app, hud);
+    initGridControls(app);
   });
 })();

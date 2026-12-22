@@ -337,8 +337,7 @@
       this.drawGrid(ctx, width, height);
       this.drawSubstationConduits(ctx, width, height, elapsedSec);
       if (this.mode === "active") {
-        this.drawTerritoryGrid(ctx);
-        this.drawPlanimeterAssembly(ctx, elapsedSec);
+        this.drawWithSpotlight(ctx, elapsedSec);
         this.drawPlayerMarker(ctx, elapsedSec);
       }
       this.drawAmbientScan(ctx, width, height, elapsedSec);
@@ -973,6 +972,54 @@
         ctx.fillText(this.planimeter.feedbackText, bx + bannerW * 0.5, by + bannerH * 0.5);
       }
 
+      ctx.restore();
+    }
+
+    /**
+     * Clip grid and planimeter assembly to a smoothly rotating spotlight cone,
+     * while keeping the player marker always visible outside the clip.
+     */
+    drawWithSpotlight(ctx, elapsedSec) {
+      const { cols, rows, cellSize, originX, originY } = this.grid;
+      const cx = originX + (cols * cellSize) * 0.5;
+      const cy = originY + (rows * cellSize) * 0.5;
+      const radius = Math.hypot(cols * cellSize, rows * cellSize) * 0.65;
+      const angle = elapsedSec * 0.55;
+      const halfCone = Math.PI / 6; // 30-degree half-angle (60-degree cone)
+
+      ctx.save();
+
+      // Define spotlight cone path and clip to it
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.arc(cx, cy, radius, angle - halfCone, angle + halfCone);
+      ctx.closePath();
+      ctx.clip();
+
+      // Subtle volumetric spotlight beam inside the cone
+      const beam = ctx.createRadialGradient(cx, cy, 8, cx, cy, radius);
+      beam.addColorStop(0, "rgba(56, 189, 248, 0.14)");
+      beam.addColorStop(0.6, "rgba(14, 165, 233, 0.06)");
+      beam.addColorStop(1, "rgba(6, 182, 212, 0)");
+      ctx.fillStyle = beam;
+      ctx.fillRect(originX - 20, originY - 20, cols * cellSize + 40, rows * cellSize + 40);
+
+      // Render grid and planimeter assembly only inside the spotlight cone
+      this.drawTerritoryGrid(ctx);
+      this.drawPlanimeterAssembly(ctx, elapsedSec);
+
+      ctx.restore();
+
+      // Draw subtle cone edge lines so the sweep boundary is legible
+      ctx.save();
+      ctx.strokeStyle = "rgba(56, 189, 248, 0.28)";
+      ctx.lineWidth = 1.25;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(cx + Math.cos(angle - halfCone) * radius, cy + Math.sin(angle - halfCone) * radius);
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(cx + Math.cos(angle + halfCone) * radius, cy + Math.sin(angle + halfCone) * radius);
+      ctx.stroke();
       ctx.restore();
     }
 

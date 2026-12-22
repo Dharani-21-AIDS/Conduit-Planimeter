@@ -2192,6 +2192,7 @@
     const exitScreen = document.getElementById("exit-screen");
     const victoryScreen = document.getElementById("victory-screen");
     const retryScreen = document.getElementById("retry-screen");
+    const pauseScreen = document.getElementById("pause-screen");
     const victoryMessage = document.getElementById("victory-message");
     const retryMessage = document.getElementById("retry-message");
     const hudMenuBtn = document.getElementById("btn-hud-menu");
@@ -2206,15 +2207,23 @@
     const btnVictoryMenu = document.getElementById("btn-victory-menu");
     const btnRetryLevel = document.getElementById("btn-retry-level");
     const btnRetryMenu = document.getElementById("btn-retry-menu");
+    const btnResume = document.getElementById("btn-resume");
+    const btnPauseRestart = document.getElementById("btn-pause-restart");
+    const btnPauseMenu = document.getElementById("btn-pause-menu");
 
     function showOverlay(target) {
-      [mainMenu, instructionsModal, exitScreen, victoryScreen, retryScreen].forEach(
-        (el) => {
-          const isTarget = el === target;
-          el.hidden = !isTarget;
-          el.classList.toggle("active", isTarget);
-        }
-      );
+      [
+        mainMenu,
+        instructionsModal,
+        exitScreen,
+        victoryScreen,
+        retryScreen,
+        pauseScreen,
+      ].forEach((el) => {
+        const isTarget = el === target;
+        el.hidden = !isTarget;
+        el.classList.toggle("active", isTarget);
+      });
     }
 
     function openMainMenu() {
@@ -2279,8 +2288,23 @@
       hud.startTimer();
     }
 
+    function pauseGame() {
+      if (app.mode !== "active") return;
+      app.setMode("paused");
+      hud.stopTimer();
+      showOverlay(pauseScreen);
+    }
+
+    function resumeGame() {
+      if (app.mode !== "paused") return;
+      app.setMode("active");
+      showOverlay(null);
+      hud.startTimer();
+    }
+
     function retryLevel() {
       const currLvl = hud.state.level;
+      app.setMode("active");
       resetBoardForLevel(currLvl);
       showOverlay(null);
       hud.update({
@@ -2326,7 +2350,10 @@
     btnVictoryMenu.addEventListener("click", openMainMenu);
     btnRetryLevel.addEventListener("click", retryLevel);
     btnRetryMenu.addEventListener("click", openMainMenu);
-    hudMenuBtn.addEventListener("click", openMainMenu);
+    btnResume.addEventListener("click", resumeGame);
+    btnPauseRestart.addEventListener("click", retryLevel);
+    btnPauseMenu.addEventListener("click", openMainMenu);
+    hudMenuBtn.addEventListener("click", pauseGame);
     hudAudioBtn.addEventListener("click", () => {
       if (!app.sound) return;
       const muted = app.sound.toggleMute();
@@ -2334,8 +2361,12 @@
     });
 
     window.addEventListener("keydown", (event) => {
-      if (event.key === "Escape" && app.mode === "active") {
-        openMainMenu();
+      if (event.key === "Escape") {
+        if (app.mode === "active") {
+          pauseGame();
+        } else if (app.mode === "paused") {
+          resumeGame();
+        }
       }
     });
   }

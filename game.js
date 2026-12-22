@@ -75,6 +75,8 @@
         ],
         closed: false,
         enclosedCells: [],
+        result: null, // "success" | "failure" | null
+        feedbackText: "",
       };
 
       this.handleResize = this.resize.bind(this);
@@ -165,6 +167,8 @@
         p.nodes = [{ col, row }];
         p.closed = false;
         p.enclosedCells = [];
+        p.result = null;
+        p.feedbackText = "";
         if (window.gameHUD) {
           window.gameHUD.update({ enclosedArea: 0, status: "ROUTING" });
         }
@@ -189,7 +193,7 @@
     }
 
     /**
-     * Close the boundary loop and compute all enclosed grid cells.
+     * Close the boundary loop, compute enclosed cells, and compare with target area.
      */
     closeTerritoryLoop() {
       const p = this.planimeter;
@@ -198,14 +202,32 @@
       p.closed = true;
       p.enclosedCells = this.computeEnclosedCells(p.nodes);
 
-      const areaSqM = p.enclosedCells.length * 50;
-      if (window.gameHUD) {
-        const prevScore = window.gameHUD.state.score;
-        window.gameHUD.update({
-          enclosedArea: areaSqM,
-          score: prevScore + areaSqM,
-          status: "CHARGED",
-        });
+      const cellArea = 50;
+      const cellCount = p.enclosedCells.length;
+      const areaSqM = cellCount * cellArea;
+      const targetArea = window.gameHUD ? window.gameHUD.state.targetArea : 1200;
+      const targetCells = Math.round(targetArea / cellArea);
+
+      if (areaSqM === targetArea) {
+        p.result = "success";
+        p.feedbackText = `TARGET ACHIEVED: ${areaSqM} m² (${cellCount} CELLS)`;
+        if (window.gameHUD) {
+          window.gameHUD.update({
+            enclosedArea: areaSqM,
+            score: window.gameHUD.state.score + areaSqM,
+            status: "TARGET MATCHED",
+          });
+        }
+      } else {
+        p.result = "failure";
+        const diff = areaSqM < targetArea ? "TOO LOW" : "TOO HIGH";
+        p.feedbackText = `AREA ${diff}: ${areaSqM} / ${targetArea} m² (${cellCount} / ${targetCells} CELLS)`;
+        if (window.gameHUD) {
+          window.gameHUD.update({
+            enclosedArea: areaSqM,
+            status: areaSqM < targetArea ? "AREA TOO LOW" : "AREA TOO HIGH",
+          });
+        }
       }
     }
 
@@ -463,6 +485,29 @@
         ctx.fill();
       }
 
+      // 4. Success / Failure feedback banner
+      if (closed && this.planimeter.feedbackText) {
+        const isSuccess = this.planimeter.result === "success";
+        const bannerW = Math.min(this.grid.cols * cellSize, 460);
+        const bannerH = 30;
+        const bx = originX + (this.grid.cols * cellSize - bannerW) * 0.5;
+        const by = originY + this.grid.rows * cellSize + 8;
+
+        ctx.fillStyle = isSuccess
+          ? "rgba(6, 78, 59, 0.88)"
+          : "rgba(127, 29, 29, 0.88)";
+        ctx.strokeStyle = isSuccess ? "#34d399" : "#f87171";
+        ctx.lineWidth = 1.5;
+        ctx.fillRect(bx, by, bannerW, bannerH);
+        ctx.strokeRect(bx, by, bannerW, bannerH);
+
+        ctx.font = '700 12px "Segoe UI", system-ui, sans-serif';
+        ctx.fillStyle = isSuccess ? "#a7f3d0" : "#fecaca";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(this.planimeter.feedbackText, bx + bannerW * 0.5, by + bannerH * 0.5);
+      }
+
       ctx.restore();
     }
 
@@ -487,8 +532,18 @@
 
       // 0. Traced territory fill when boundary is closed
       if (closed && enclosedCells.length > 0) {
-        ctx.fillStyle = "rgba(6, 182, 212, 0.22)";
-        ctx.strokeStyle = "rgba(34, 211, 238, 0.32)";
+        const isSuccess = this.planimeter.result === "success";
+        const isFailure = this.planimeter.result === "failure";
+        ctx.fillStyle = isSuccess
+          ? "rgba(16, 185, 129, 0.28)"
+          : isFailure
+            ? "rgba(248, 113, 113, 0.22)"
+            : "rgba(6, 182, 212, 0.22)";
+        ctx.strokeStyle = isSuccess
+          ? "rgba(52, 211, 153, 0.55)"
+          : isFailure
+            ? "rgba(248, 113, 113, 0.45)"
+            : "rgba(34, 211, 238, 0.32)";
         ctx.lineWidth = 1;
         for (const cell of enclosedCells) {
           const cx = originX + cell.col * cellSize;
@@ -563,7 +618,30 @@
             ctx.lineTo(Math.cos(angle) * wheelRadius, Math.sin(angle) * wheelRadius);
             ctx.stroke();
           }
-          ctx.restore();
+          // 4. Success / Failure feedback banner
+      if (closed && this.planimeter.feedbackText) {
+        const isSuccess = this.planimeter.result === "success";
+        const bannerW = Math.min(this.grid.cols * cellSize, 460);
+        const bannerH = 30;
+        const bx = originX + (this.grid.cols * cellSize - bannerW) * 0.5;
+        const by = originY + this.grid.rows * cellSize + 8;
+
+        ctx.fillStyle = isSuccess
+          ? "rgba(6, 78, 59, 0.88)"
+          : "rgba(127, 29, 29, 0.88)";
+        ctx.strokeStyle = isSuccess ? "#34d399" : "#f87171";
+        ctx.lineWidth = 1.5;
+        ctx.fillRect(bx, by, bannerW, bannerH);
+        ctx.strokeRect(bx, by, bannerW, bannerH);
+
+        ctx.font = '700 12px "Segoe UI", system-ui, sans-serif';
+        ctx.fillStyle = isSuccess ? "#a7f3d0" : "#fecaca";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(this.planimeter.feedbackText, bx + bannerW * 0.5, by + bannerH * 0.5);
+      }
+
+      ctx.restore();
         }
 
         // Connection point node
@@ -598,6 +676,29 @@
         ctx.lineTo(playerPx.x, playerPx.y);
         ctx.stroke();
         ctx.setLineDash([]);
+      }
+
+      // 4. Success / Failure feedback banner
+      if (closed && this.planimeter.feedbackText) {
+        const isSuccess = this.planimeter.result === "success";
+        const bannerW = Math.min(this.grid.cols * cellSize, 460);
+        const bannerH = 30;
+        const bx = originX + (this.grid.cols * cellSize - bannerW) * 0.5;
+        const by = originY + this.grid.rows * cellSize + 8;
+
+        ctx.fillStyle = isSuccess
+          ? "rgba(6, 78, 59, 0.88)"
+          : "rgba(127, 29, 29, 0.88)";
+        ctx.strokeStyle = isSuccess ? "#34d399" : "#f87171";
+        ctx.lineWidth = 1.5;
+        ctx.fillRect(bx, by, bannerW, bannerH);
+        ctx.strokeRect(bx, by, bannerW, bannerH);
+
+        ctx.font = '700 12px "Segoe UI", system-ui, sans-serif';
+        ctx.fillStyle = isSuccess ? "#a7f3d0" : "#fecaca";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(this.planimeter.feedbackText, bx + bannerW * 0.5, by + bannerH * 0.5);
       }
 
       ctx.restore();
@@ -656,6 +757,29 @@
       ctx.arc(0, 0, Math.max(2.5, cellSize * 0.09), 0, Math.PI * 2);
       ctx.fill();
 
+      // 4. Success / Failure feedback banner
+      if (closed && this.planimeter.feedbackText) {
+        const isSuccess = this.planimeter.result === "success";
+        const bannerW = Math.min(this.grid.cols * cellSize, 460);
+        const bannerH = 30;
+        const bx = originX + (this.grid.cols * cellSize - bannerW) * 0.5;
+        const by = originY + this.grid.rows * cellSize + 8;
+
+        ctx.fillStyle = isSuccess
+          ? "rgba(6, 78, 59, 0.88)"
+          : "rgba(127, 29, 29, 0.88)";
+        ctx.strokeStyle = isSuccess ? "#34d399" : "#f87171";
+        ctx.lineWidth = 1.5;
+        ctx.fillRect(bx, by, bannerW, bannerH);
+        ctx.strokeRect(bx, by, bannerW, bannerH);
+
+        ctx.font = '700 12px "Segoe UI", system-ui, sans-serif';
+        ctx.fillStyle = isSuccess ? "#a7f3d0" : "#fecaca";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(this.planimeter.feedbackText, bx + bannerW * 0.5, by + bannerH * 0.5);
+      }
+
       ctx.restore();
     }
 
@@ -680,8 +804,18 @@
 
       // 0. Traced territory fill when boundary is closed
       if (closed && enclosedCells.length > 0) {
-        ctx.fillStyle = "rgba(6, 182, 212, 0.22)";
-        ctx.strokeStyle = "rgba(34, 211, 238, 0.32)";
+        const isSuccess = this.planimeter.result === "success";
+        const isFailure = this.planimeter.result === "failure";
+        ctx.fillStyle = isSuccess
+          ? "rgba(16, 185, 129, 0.28)"
+          : isFailure
+            ? "rgba(248, 113, 113, 0.22)"
+            : "rgba(6, 182, 212, 0.22)";
+        ctx.strokeStyle = isSuccess
+          ? "rgba(52, 211, 153, 0.55)"
+          : isFailure
+            ? "rgba(248, 113, 113, 0.45)"
+            : "rgba(34, 211, 238, 0.32)";
         ctx.lineWidth = 1;
         for (const cell of enclosedCells) {
           const cx = originX + cell.col * cellSize;
@@ -756,7 +890,30 @@
             ctx.lineTo(Math.cos(angle) * wheelRadius, Math.sin(angle) * wheelRadius);
             ctx.stroke();
           }
-          ctx.restore();
+          // 4. Success / Failure feedback banner
+      if (closed && this.planimeter.feedbackText) {
+        const isSuccess = this.planimeter.result === "success";
+        const bannerW = Math.min(this.grid.cols * cellSize, 460);
+        const bannerH = 30;
+        const bx = originX + (this.grid.cols * cellSize - bannerW) * 0.5;
+        const by = originY + this.grid.rows * cellSize + 8;
+
+        ctx.fillStyle = isSuccess
+          ? "rgba(6, 78, 59, 0.88)"
+          : "rgba(127, 29, 29, 0.88)";
+        ctx.strokeStyle = isSuccess ? "#34d399" : "#f87171";
+        ctx.lineWidth = 1.5;
+        ctx.fillRect(bx, by, bannerW, bannerH);
+        ctx.strokeRect(bx, by, bannerW, bannerH);
+
+        ctx.font = '700 12px "Segoe UI", system-ui, sans-serif';
+        ctx.fillStyle = isSuccess ? "#a7f3d0" : "#fecaca";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(this.planimeter.feedbackText, bx + bannerW * 0.5, by + bannerH * 0.5);
+      }
+
+      ctx.restore();
         }
 
         // Connection point node
@@ -791,6 +948,29 @@
         ctx.lineTo(playerPx.x, playerPx.y);
         ctx.stroke();
         ctx.setLineDash([]);
+      }
+
+      // 4. Success / Failure feedback banner
+      if (closed && this.planimeter.feedbackText) {
+        const isSuccess = this.planimeter.result === "success";
+        const bannerW = Math.min(this.grid.cols * cellSize, 460);
+        const bannerH = 30;
+        const bx = originX + (this.grid.cols * cellSize - bannerW) * 0.5;
+        const by = originY + this.grid.rows * cellSize + 8;
+
+        ctx.fillStyle = isSuccess
+          ? "rgba(6, 78, 59, 0.88)"
+          : "rgba(127, 29, 29, 0.88)";
+        ctx.strokeStyle = isSuccess ? "#34d399" : "#f87171";
+        ctx.lineWidth = 1.5;
+        ctx.fillRect(bx, by, bannerW, bannerH);
+        ctx.strokeRect(bx, by, bannerW, bannerH);
+
+        ctx.font = '700 12px "Segoe UI", system-ui, sans-serif';
+        ctx.fillStyle = isSuccess ? "#a7f3d0" : "#fecaca";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(this.planimeter.feedbackText, bx + bannerW * 0.5, by + bannerH * 0.5);
       }
 
       ctx.restore();
@@ -889,6 +1069,29 @@
         originY + gridH + 8
       );
 
+      // 4. Success / Failure feedback banner
+      if (closed && this.planimeter.feedbackText) {
+        const isSuccess = this.planimeter.result === "success";
+        const bannerW = Math.min(this.grid.cols * cellSize, 460);
+        const bannerH = 30;
+        const bx = originX + (this.grid.cols * cellSize - bannerW) * 0.5;
+        const by = originY + this.grid.rows * cellSize + 8;
+
+        ctx.fillStyle = isSuccess
+          ? "rgba(6, 78, 59, 0.88)"
+          : "rgba(127, 29, 29, 0.88)";
+        ctx.strokeStyle = isSuccess ? "#34d399" : "#f87171";
+        ctx.lineWidth = 1.5;
+        ctx.fillRect(bx, by, bannerW, bannerH);
+        ctx.strokeRect(bx, by, bannerW, bannerH);
+
+        ctx.font = '700 12px "Segoe UI", system-ui, sans-serif';
+        ctx.fillStyle = isSuccess ? "#a7f3d0" : "#fecaca";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(this.planimeter.feedbackText, bx + bannerW * 0.5, by + bannerH * 0.5);
+      }
+
       ctx.restore();
     }
 
@@ -913,8 +1116,18 @@
 
       // 0. Traced territory fill when boundary is closed
       if (closed && enclosedCells.length > 0) {
-        ctx.fillStyle = "rgba(6, 182, 212, 0.22)";
-        ctx.strokeStyle = "rgba(34, 211, 238, 0.32)";
+        const isSuccess = this.planimeter.result === "success";
+        const isFailure = this.planimeter.result === "failure";
+        ctx.fillStyle = isSuccess
+          ? "rgba(16, 185, 129, 0.28)"
+          : isFailure
+            ? "rgba(248, 113, 113, 0.22)"
+            : "rgba(6, 182, 212, 0.22)";
+        ctx.strokeStyle = isSuccess
+          ? "rgba(52, 211, 153, 0.55)"
+          : isFailure
+            ? "rgba(248, 113, 113, 0.45)"
+            : "rgba(34, 211, 238, 0.32)";
         ctx.lineWidth = 1;
         for (const cell of enclosedCells) {
           const cx = originX + cell.col * cellSize;
@@ -989,7 +1202,30 @@
             ctx.lineTo(Math.cos(angle) * wheelRadius, Math.sin(angle) * wheelRadius);
             ctx.stroke();
           }
-          ctx.restore();
+          // 4. Success / Failure feedback banner
+      if (closed && this.planimeter.feedbackText) {
+        const isSuccess = this.planimeter.result === "success";
+        const bannerW = Math.min(this.grid.cols * cellSize, 460);
+        const bannerH = 30;
+        const bx = originX + (this.grid.cols * cellSize - bannerW) * 0.5;
+        const by = originY + this.grid.rows * cellSize + 8;
+
+        ctx.fillStyle = isSuccess
+          ? "rgba(6, 78, 59, 0.88)"
+          : "rgba(127, 29, 29, 0.88)";
+        ctx.strokeStyle = isSuccess ? "#34d399" : "#f87171";
+        ctx.lineWidth = 1.5;
+        ctx.fillRect(bx, by, bannerW, bannerH);
+        ctx.strokeRect(bx, by, bannerW, bannerH);
+
+        ctx.font = '700 12px "Segoe UI", system-ui, sans-serif';
+        ctx.fillStyle = isSuccess ? "#a7f3d0" : "#fecaca";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(this.planimeter.feedbackText, bx + bannerW * 0.5, by + bannerH * 0.5);
+      }
+
+      ctx.restore();
         }
 
         // Connection point node
@@ -1024,6 +1260,29 @@
         ctx.lineTo(playerPx.x, playerPx.y);
         ctx.stroke();
         ctx.setLineDash([]);
+      }
+
+      // 4. Success / Failure feedback banner
+      if (closed && this.planimeter.feedbackText) {
+        const isSuccess = this.planimeter.result === "success";
+        const bannerW = Math.min(this.grid.cols * cellSize, 460);
+        const bannerH = 30;
+        const bx = originX + (this.grid.cols * cellSize - bannerW) * 0.5;
+        const by = originY + this.grid.rows * cellSize + 8;
+
+        ctx.fillStyle = isSuccess
+          ? "rgba(6, 78, 59, 0.88)"
+          : "rgba(127, 29, 29, 0.88)";
+        ctx.strokeStyle = isSuccess ? "#34d399" : "#f87171";
+        ctx.lineWidth = 1.5;
+        ctx.fillRect(bx, by, bannerW, bannerH);
+        ctx.strokeRect(bx, by, bannerW, bannerH);
+
+        ctx.font = '700 12px "Segoe UI", system-ui, sans-serif';
+        ctx.fillStyle = isSuccess ? "#a7f3d0" : "#fecaca";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(this.planimeter.feedbackText, bx + bannerW * 0.5, by + bannerH * 0.5);
       }
 
       ctx.restore();
@@ -1082,6 +1341,29 @@
       ctx.arc(0, 0, Math.max(2.5, cellSize * 0.09), 0, Math.PI * 2);
       ctx.fill();
 
+      // 4. Success / Failure feedback banner
+      if (closed && this.planimeter.feedbackText) {
+        const isSuccess = this.planimeter.result === "success";
+        const bannerW = Math.min(this.grid.cols * cellSize, 460);
+        const bannerH = 30;
+        const bx = originX + (this.grid.cols * cellSize - bannerW) * 0.5;
+        const by = originY + this.grid.rows * cellSize + 8;
+
+        ctx.fillStyle = isSuccess
+          ? "rgba(6, 78, 59, 0.88)"
+          : "rgba(127, 29, 29, 0.88)";
+        ctx.strokeStyle = isSuccess ? "#34d399" : "#f87171";
+        ctx.lineWidth = 1.5;
+        ctx.fillRect(bx, by, bannerW, bannerH);
+        ctx.strokeRect(bx, by, bannerW, bannerH);
+
+        ctx.font = '700 12px "Segoe UI", system-ui, sans-serif';
+        ctx.fillStyle = isSuccess ? "#a7f3d0" : "#fecaca";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(this.planimeter.feedbackText, bx + bannerW * 0.5, by + bannerH * 0.5);
+      }
+
       ctx.restore();
     }
 
@@ -1106,8 +1388,18 @@
 
       // 0. Traced territory fill when boundary is closed
       if (closed && enclosedCells.length > 0) {
-        ctx.fillStyle = "rgba(6, 182, 212, 0.22)";
-        ctx.strokeStyle = "rgba(34, 211, 238, 0.32)";
+        const isSuccess = this.planimeter.result === "success";
+        const isFailure = this.planimeter.result === "failure";
+        ctx.fillStyle = isSuccess
+          ? "rgba(16, 185, 129, 0.28)"
+          : isFailure
+            ? "rgba(248, 113, 113, 0.22)"
+            : "rgba(6, 182, 212, 0.22)";
+        ctx.strokeStyle = isSuccess
+          ? "rgba(52, 211, 153, 0.55)"
+          : isFailure
+            ? "rgba(248, 113, 113, 0.45)"
+            : "rgba(34, 211, 238, 0.32)";
         ctx.lineWidth = 1;
         for (const cell of enclosedCells) {
           const cx = originX + cell.col * cellSize;
@@ -1182,7 +1474,30 @@
             ctx.lineTo(Math.cos(angle) * wheelRadius, Math.sin(angle) * wheelRadius);
             ctx.stroke();
           }
-          ctx.restore();
+          // 4. Success / Failure feedback banner
+      if (closed && this.planimeter.feedbackText) {
+        const isSuccess = this.planimeter.result === "success";
+        const bannerW = Math.min(this.grid.cols * cellSize, 460);
+        const bannerH = 30;
+        const bx = originX + (this.grid.cols * cellSize - bannerW) * 0.5;
+        const by = originY + this.grid.rows * cellSize + 8;
+
+        ctx.fillStyle = isSuccess
+          ? "rgba(6, 78, 59, 0.88)"
+          : "rgba(127, 29, 29, 0.88)";
+        ctx.strokeStyle = isSuccess ? "#34d399" : "#f87171";
+        ctx.lineWidth = 1.5;
+        ctx.fillRect(bx, by, bannerW, bannerH);
+        ctx.strokeRect(bx, by, bannerW, bannerH);
+
+        ctx.font = '700 12px "Segoe UI", system-ui, sans-serif';
+        ctx.fillStyle = isSuccess ? "#a7f3d0" : "#fecaca";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(this.planimeter.feedbackText, bx + bannerW * 0.5, by + bannerH * 0.5);
+      }
+
+      ctx.restore();
         }
 
         // Connection point node
@@ -1217,6 +1532,29 @@
         ctx.lineTo(playerPx.x, playerPx.y);
         ctx.stroke();
         ctx.setLineDash([]);
+      }
+
+      // 4. Success / Failure feedback banner
+      if (closed && this.planimeter.feedbackText) {
+        const isSuccess = this.planimeter.result === "success";
+        const bannerW = Math.min(this.grid.cols * cellSize, 460);
+        const bannerH = 30;
+        const bx = originX + (this.grid.cols * cellSize - bannerW) * 0.5;
+        const by = originY + this.grid.rows * cellSize + 8;
+
+        ctx.fillStyle = isSuccess
+          ? "rgba(6, 78, 59, 0.88)"
+          : "rgba(127, 29, 29, 0.88)";
+        ctx.strokeStyle = isSuccess ? "#34d399" : "#f87171";
+        ctx.lineWidth = 1.5;
+        ctx.fillRect(bx, by, bannerW, bannerH);
+        ctx.strokeRect(bx, by, bannerW, bannerH);
+
+        ctx.font = '700 12px "Segoe UI", system-ui, sans-serif';
+        ctx.fillStyle = isSuccess ? "#a7f3d0" : "#fecaca";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(this.planimeter.feedbackText, bx + bannerW * 0.5, by + bannerH * 0.5);
       }
 
       ctx.restore();

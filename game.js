@@ -67,8 +67,9 @@
         hitCooldown: 0,
       };
 
-      // Electrical voltage surge hazards
+      // Electrical voltage surge hazards (disabled in Level 1 tutorial)
       this.hazards = {
+        enabled: false,
         surges: [],
         spawnTimer: 2.0,
       };
@@ -217,7 +218,11 @@
 
       if (areaSqM === targetArea) {
         p.result = "success";
-        p.feedbackText = `TARGET ACHIEVED: ${areaSqM} m² (${cellCount} CELLS)`;
+        const level = window.gameHUD ? window.gameHUD.state.level : 1;
+        p.feedbackText =
+          level === 1
+            ? `LEVEL 1 COMPLETE! ${areaSqM} m² (${cellCount} CELLS) — PRESS N FOR LEVEL 2`
+            : `TARGET ACHIEVED: ${areaSqM} m² (${cellCount} CELLS)`;
         if (window.gameHUD) {
           window.gameHUD.update({
             enclosedArea: areaSqM,
@@ -331,6 +336,7 @@
      */
     updateHazards(dt) {
       const h = this.hazards;
+      if (!h.enabled) return;
       const { cols, rows } = this.grid;
 
       h.spawnTimer -= dt;
@@ -407,6 +413,7 @@
       if (this.mode === "active") {
         this.drawWithSpotlight(ctx, elapsedSec);
         this.drawPlayerMarker(ctx, elapsedSec);
+        this.drawTutorialPrompt(ctx);
       }
       this.drawAmbientScan(ctx, width, height, elapsedSec);
       this.drawViewportFrame(ctx, width, height);
@@ -1162,6 +1169,26 @@
     }
 
     /**
+     * Draw simple tutorial instructions during Level 1.
+     */
+    drawTutorialPrompt(ctx) {
+      if (!window.gameHUD || window.gameHUD.state.level !== 1) return;
+
+      const { cols, cellSize, originX, originY } = this.grid;
+      const gridW = cols * cellSize;
+      const text =
+        "TUTORIAL: Move (WASD/Arrows) • Place Node (Space/Click) • Close Loop on P1 or press C (Target: 600 m² / 12 cells)";
+
+      ctx.save();
+      ctx.font = '600 11px "Segoe UI", system-ui, sans-serif';
+      ctx.fillStyle = "rgba(186, 230, 253, 0.85)";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "bottom";
+      ctx.fillText(text, originX + gridW * 0.5, originY - 22);
+      ctx.restore();
+    }
+
+    /**
      * Draw the bounded coordinate-based square grid for territory enclosure.
      */
     drawTerritoryGrid(ctx) {
@@ -1869,7 +1896,7 @@
       this.update({
         level: 1,
         score: 0,
-        targetArea: 1200,
+        targetArea: 600,
         enclosedArea: 0,
         timeRemaining: 120,
         status: "NOMINAL",
@@ -1973,6 +2000,13 @@
 
     function startGame() {
       app.setMode("active");
+      app.hazards.enabled = false;
+      app.hazards.surges = [];
+      app.planimeter.nodes = [];
+      app.planimeter.closed = false;
+      app.planimeter.enclosedCells = [];
+      app.planimeter.result = null;
+      app.planimeter.feedbackText = "";
       showOverlay(null);
       hud.reset();
       hud.show();
@@ -2055,6 +2089,27 @@
       } else if ((event.key === "c" || event.key === "C") && !app.planimeter.closed) {
         event.preventDefault();
         app.closeTerritoryLoop();
+      } else if (
+        (event.key === "n" || event.key === "N") &&
+        app.planimeter.result === "success" &&
+        window.gameHUD &&
+        window.gameHUD.state.level === 1
+      ) {
+        event.preventDefault();
+        app.hazards.enabled = true;
+        app.hazards.surges = [];
+        app.planimeter.nodes = [];
+        app.planimeter.closed = false;
+        app.planimeter.enclosedCells = [];
+        app.planimeter.result = null;
+        app.planimeter.feedbackText = "";
+        window.gameHUD.update({
+          level: 2,
+          targetArea: 1200,
+          enclosedArea: 0,
+          timeRemaining: 120,
+          status: "NOMINAL",
+        });
       }
     });
 

@@ -66,6 +66,16 @@
         stepInterval: 0.11, // seconds between steps when holding a key
       };
 
+      // Plasma-conduit planimeter assembly
+      this.planimeter = {
+        nodes: [
+          { col: 5, row: 4 },
+          { col: 12, row: 4 },
+          { col: 12, row: 9 },
+        ],
+        selectedNodeIndex: null,
+      };
+
       this.handleResize = this.resize.bind(this);
       this.loop = this.loop.bind(this);
     }
@@ -147,11 +157,14 @@
     }
 
     toggleCell(col, row) {
-      const key = `${col},${row}`;
-      if (this.grid.activeCells.has(key)) {
-        this.grid.activeCells.delete(key);
+      const idx = this.planimeter.nodes.findIndex(
+        (n) => n.col === col && n.row === row
+      );
+      if (idx !== -1) {
+        // Remove existing connection point (keep at least 1 anchor if desired, or allow full clear)
+        this.planimeter.nodes.splice(idx, 1);
       } else {
-        this.grid.activeCells.add(key);
+        this.planimeter.nodes.push({ col, row });
       }
     }
 
@@ -228,6 +241,7 @@
       this.drawSubstationConduits(ctx, width, height, elapsedSec);
       if (this.mode === "active") {
         this.drawTerritoryGrid(ctx);
+        this.drawPlanimeterAssembly(ctx, elapsedSec);
         this.drawPlayerMarker(ctx, elapsedSec);
       }
       this.drawAmbientScan(ctx, width, height, elapsedSec);
@@ -378,6 +392,127 @@
     }
 
     /**
+     * Draw the plasma-conduit planimeter assembly:
+     * plasma conduit lines, boundary wheels, connection points, and control indicators.
+     */
+    drawPlanimeterAssembly(ctx, elapsedSec) {
+      const { nodes } = this.planimeter;
+      if (nodes.length === 0) return;
+
+      const { cellSize, originX, originY } = this.grid;
+      const toPx = (n) => ({
+        x: originX + (n.col + 0.5) * cellSize,
+        y: originY + (n.row + 0.5) * cellSize,
+      });
+
+      const pts = nodes.map(toPx);
+
+      ctx.save();
+
+      // 1. Plasma conduit lines
+      if (pts.length >= 2) {
+        // Outer plasma aura
+        ctx.beginPath();
+        pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+        ctx.strokeStyle = "rgba(34, 211, 238, 0.28)";
+        ctx.lineWidth = 7;
+        ctx.lineJoin = "round";
+        ctx.lineCap = "round";
+        ctx.stroke();
+
+        // Inner high-voltage plasma core
+        ctx.beginPath();
+        pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+        ctx.strokeStyle = "#38bdf8";
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+
+        // Animated energy pulse along the conduit assembly
+        const pulseT = (elapsedSec * 0.35) % 1;
+        const pulsePt = this.samplePolyline(pts, pulseT);
+        const pulseGlow = ctx.createRadialGradient(
+          pulsePt.x,
+          pulsePt.y,
+          0,
+          pulsePt.x,
+          pulsePt.y,
+          14
+        );
+        pulseGlow.addColorStop(0, "rgba(224, 242, 254, 0.95)");
+        pulseGlow.addColorStop(0.5, "rgba(34, 211, 238, 0.55)");
+        pulseGlow.addColorStop(1, "rgba(34, 211, 238, 0)");
+        ctx.fillStyle = pulseGlow;
+        ctx.beginPath();
+        ctx.arc(pulsePt.x, pulsePt.y, 14, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // 2. Boundary wheels & Connection points
+      const wheelRadius = Math.max(8, cellSize * 0.32);
+      pts.forEach((p, idx) => {
+        const isEndpoint = idx === 0 || idx === pts.length - 1;
+
+        if (isEndpoint) {
+          // Rotating boundary wheel at assembly endpoints
+          ctx.save();
+          ctx.translate(p.x, p.y);
+          ctx.rotate(elapsedSec * (idx === 0 ? 0.9 : -0.9));
+
+          ctx.strokeStyle = "#7dd3fc";
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(0, 0, wheelRadius, 0, Math.PI * 2);
+          ctx.stroke();
+
+          // Wheel spokes
+          ctx.strokeStyle = "rgba(125, 211, 252, 0.65)";
+          ctx.lineWidth = 1.25;
+          for (let s = 0; s < 4; s++) {
+            const angle = (s * Math.PI) / 2;
+            ctx.beginPath();
+            ctx.moveTo(Math.cos(angle) * 3, Math.sin(angle) * 3);
+            ctx.lineTo(Math.cos(angle) * wheelRadius, Math.sin(angle) * wheelRadius);
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+
+        // Connection point node
+        ctx.fillStyle = "#082f49";
+        ctx.strokeStyle = "#22d3ee";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Control indicator badge (P1, P2, ...)
+        ctx.font = '700 10px "Segoe UI", system-ui, sans-serif';
+        ctx.fillStyle = "#bae6fd";
+        ctx.textAlign = "left";
+        ctx.textBaseline = "bottom";
+        ctx.fillText(`P${idx + 1}`, p.x + 8, p.y - 6);
+      });
+
+      // 3. Control indicator: dashed guide from last node to player marker
+      const lastPt = pts[pts.length - 1];
+      const playerPx = {
+        x: originX + (this.player.renderCol + 0.5) * cellSize,
+        y: originY + (this.player.renderRow + 0.5) * cellSize,
+      };
+      ctx.setLineDash([4, 4]);
+      ctx.strokeStyle = "rgba(56, 189, 248, 0.45)";
+      ctx.lineWidth = 1.25;
+      ctx.beginPath();
+      ctx.moveTo(lastPt.x, lastPt.y);
+      ctx.lineTo(playerPx.x, playerPx.y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.restore();
+    }
+
+    /**
      * Draw the futuristic planimeter control marker at the player's smooth position.
      */
     drawPlayerMarker(ctx, elapsedSec) {
@@ -429,6 +564,127 @@
       ctx.beginPath();
       ctx.arc(0, 0, Math.max(2.5, cellSize * 0.09), 0, Math.PI * 2);
       ctx.fill();
+
+      ctx.restore();
+    }
+
+    /**
+     * Draw the plasma-conduit planimeter assembly:
+     * plasma conduit lines, boundary wheels, connection points, and control indicators.
+     */
+    drawPlanimeterAssembly(ctx, elapsedSec) {
+      const { nodes } = this.planimeter;
+      if (nodes.length === 0) return;
+
+      const { cellSize, originX, originY } = this.grid;
+      const toPx = (n) => ({
+        x: originX + (n.col + 0.5) * cellSize,
+        y: originY + (n.row + 0.5) * cellSize,
+      });
+
+      const pts = nodes.map(toPx);
+
+      ctx.save();
+
+      // 1. Plasma conduit lines
+      if (pts.length >= 2) {
+        // Outer plasma aura
+        ctx.beginPath();
+        pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+        ctx.strokeStyle = "rgba(34, 211, 238, 0.28)";
+        ctx.lineWidth = 7;
+        ctx.lineJoin = "round";
+        ctx.lineCap = "round";
+        ctx.stroke();
+
+        // Inner high-voltage plasma core
+        ctx.beginPath();
+        pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+        ctx.strokeStyle = "#38bdf8";
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+
+        // Animated energy pulse along the conduit assembly
+        const pulseT = (elapsedSec * 0.35) % 1;
+        const pulsePt = this.samplePolyline(pts, pulseT);
+        const pulseGlow = ctx.createRadialGradient(
+          pulsePt.x,
+          pulsePt.y,
+          0,
+          pulsePt.x,
+          pulsePt.y,
+          14
+        );
+        pulseGlow.addColorStop(0, "rgba(224, 242, 254, 0.95)");
+        pulseGlow.addColorStop(0.5, "rgba(34, 211, 238, 0.55)");
+        pulseGlow.addColorStop(1, "rgba(34, 211, 238, 0)");
+        ctx.fillStyle = pulseGlow;
+        ctx.beginPath();
+        ctx.arc(pulsePt.x, pulsePt.y, 14, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // 2. Boundary wheels & Connection points
+      const wheelRadius = Math.max(8, cellSize * 0.32);
+      pts.forEach((p, idx) => {
+        const isEndpoint = idx === 0 || idx === pts.length - 1;
+
+        if (isEndpoint) {
+          // Rotating boundary wheel at assembly endpoints
+          ctx.save();
+          ctx.translate(p.x, p.y);
+          ctx.rotate(elapsedSec * (idx === 0 ? 0.9 : -0.9));
+
+          ctx.strokeStyle = "#7dd3fc";
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(0, 0, wheelRadius, 0, Math.PI * 2);
+          ctx.stroke();
+
+          // Wheel spokes
+          ctx.strokeStyle = "rgba(125, 211, 252, 0.65)";
+          ctx.lineWidth = 1.25;
+          for (let s = 0; s < 4; s++) {
+            const angle = (s * Math.PI) / 2;
+            ctx.beginPath();
+            ctx.moveTo(Math.cos(angle) * 3, Math.sin(angle) * 3);
+            ctx.lineTo(Math.cos(angle) * wheelRadius, Math.sin(angle) * wheelRadius);
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+
+        // Connection point node
+        ctx.fillStyle = "#082f49";
+        ctx.strokeStyle = "#22d3ee";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Control indicator badge (P1, P2, ...)
+        ctx.font = '700 10px "Segoe UI", system-ui, sans-serif';
+        ctx.fillStyle = "#bae6fd";
+        ctx.textAlign = "left";
+        ctx.textBaseline = "bottom";
+        ctx.fillText(`P${idx + 1}`, p.x + 8, p.y - 6);
+      });
+
+      // 3. Control indicator: dashed guide from last node to player marker
+      const lastPt = pts[pts.length - 1];
+      const playerPx = {
+        x: originX + (this.player.renderCol + 0.5) * cellSize,
+        y: originY + (this.player.renderRow + 0.5) * cellSize,
+      };
+      ctx.setLineDash([4, 4]);
+      ctx.strokeStyle = "rgba(56, 189, 248, 0.45)";
+      ctx.lineWidth = 1.25;
+      ctx.beginPath();
+      ctx.moveTo(lastPt.x, lastPt.y);
+      ctx.lineTo(playerPx.x, playerPx.y);
+      ctx.stroke();
+      ctx.setLineDash([]);
 
       ctx.restore();
     }
@@ -530,6 +786,127 @@
     }
 
     /**
+     * Draw the plasma-conduit planimeter assembly:
+     * plasma conduit lines, boundary wheels, connection points, and control indicators.
+     */
+    drawPlanimeterAssembly(ctx, elapsedSec) {
+      const { nodes } = this.planimeter;
+      if (nodes.length === 0) return;
+
+      const { cellSize, originX, originY } = this.grid;
+      const toPx = (n) => ({
+        x: originX + (n.col + 0.5) * cellSize,
+        y: originY + (n.row + 0.5) * cellSize,
+      });
+
+      const pts = nodes.map(toPx);
+
+      ctx.save();
+
+      // 1. Plasma conduit lines
+      if (pts.length >= 2) {
+        // Outer plasma aura
+        ctx.beginPath();
+        pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+        ctx.strokeStyle = "rgba(34, 211, 238, 0.28)";
+        ctx.lineWidth = 7;
+        ctx.lineJoin = "round";
+        ctx.lineCap = "round";
+        ctx.stroke();
+
+        // Inner high-voltage plasma core
+        ctx.beginPath();
+        pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+        ctx.strokeStyle = "#38bdf8";
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+
+        // Animated energy pulse along the conduit assembly
+        const pulseT = (elapsedSec * 0.35) % 1;
+        const pulsePt = this.samplePolyline(pts, pulseT);
+        const pulseGlow = ctx.createRadialGradient(
+          pulsePt.x,
+          pulsePt.y,
+          0,
+          pulsePt.x,
+          pulsePt.y,
+          14
+        );
+        pulseGlow.addColorStop(0, "rgba(224, 242, 254, 0.95)");
+        pulseGlow.addColorStop(0.5, "rgba(34, 211, 238, 0.55)");
+        pulseGlow.addColorStop(1, "rgba(34, 211, 238, 0)");
+        ctx.fillStyle = pulseGlow;
+        ctx.beginPath();
+        ctx.arc(pulsePt.x, pulsePt.y, 14, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // 2. Boundary wheels & Connection points
+      const wheelRadius = Math.max(8, cellSize * 0.32);
+      pts.forEach((p, idx) => {
+        const isEndpoint = idx === 0 || idx === pts.length - 1;
+
+        if (isEndpoint) {
+          // Rotating boundary wheel at assembly endpoints
+          ctx.save();
+          ctx.translate(p.x, p.y);
+          ctx.rotate(elapsedSec * (idx === 0 ? 0.9 : -0.9));
+
+          ctx.strokeStyle = "#7dd3fc";
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(0, 0, wheelRadius, 0, Math.PI * 2);
+          ctx.stroke();
+
+          // Wheel spokes
+          ctx.strokeStyle = "rgba(125, 211, 252, 0.65)";
+          ctx.lineWidth = 1.25;
+          for (let s = 0; s < 4; s++) {
+            const angle = (s * Math.PI) / 2;
+            ctx.beginPath();
+            ctx.moveTo(Math.cos(angle) * 3, Math.sin(angle) * 3);
+            ctx.lineTo(Math.cos(angle) * wheelRadius, Math.sin(angle) * wheelRadius);
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+
+        // Connection point node
+        ctx.fillStyle = "#082f49";
+        ctx.strokeStyle = "#22d3ee";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Control indicator badge (P1, P2, ...)
+        ctx.font = '700 10px "Segoe UI", system-ui, sans-serif';
+        ctx.fillStyle = "#bae6fd";
+        ctx.textAlign = "left";
+        ctx.textBaseline = "bottom";
+        ctx.fillText(`P${idx + 1}`, p.x + 8, p.y - 6);
+      });
+
+      // 3. Control indicator: dashed guide from last node to player marker
+      const lastPt = pts[pts.length - 1];
+      const playerPx = {
+        x: originX + (this.player.renderCol + 0.5) * cellSize,
+        y: originY + (this.player.renderRow + 0.5) * cellSize,
+      };
+      ctx.setLineDash([4, 4]);
+      ctx.strokeStyle = "rgba(56, 189, 248, 0.45)";
+      ctx.lineWidth = 1.25;
+      ctx.beginPath();
+      ctx.moveTo(lastPt.x, lastPt.y);
+      ctx.lineTo(playerPx.x, playerPx.y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.restore();
+    }
+
+    /**
      * Draw the futuristic planimeter control marker at the player's smooth position.
      */
     drawPlayerMarker(ctx, elapsedSec) {
@@ -581,6 +958,127 @@
       ctx.beginPath();
       ctx.arc(0, 0, Math.max(2.5, cellSize * 0.09), 0, Math.PI * 2);
       ctx.fill();
+
+      ctx.restore();
+    }
+
+    /**
+     * Draw the plasma-conduit planimeter assembly:
+     * plasma conduit lines, boundary wheels, connection points, and control indicators.
+     */
+    drawPlanimeterAssembly(ctx, elapsedSec) {
+      const { nodes } = this.planimeter;
+      if (nodes.length === 0) return;
+
+      const { cellSize, originX, originY } = this.grid;
+      const toPx = (n) => ({
+        x: originX + (n.col + 0.5) * cellSize,
+        y: originY + (n.row + 0.5) * cellSize,
+      });
+
+      const pts = nodes.map(toPx);
+
+      ctx.save();
+
+      // 1. Plasma conduit lines
+      if (pts.length >= 2) {
+        // Outer plasma aura
+        ctx.beginPath();
+        pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+        ctx.strokeStyle = "rgba(34, 211, 238, 0.28)";
+        ctx.lineWidth = 7;
+        ctx.lineJoin = "round";
+        ctx.lineCap = "round";
+        ctx.stroke();
+
+        // Inner high-voltage plasma core
+        ctx.beginPath();
+        pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+        ctx.strokeStyle = "#38bdf8";
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+
+        // Animated energy pulse along the conduit assembly
+        const pulseT = (elapsedSec * 0.35) % 1;
+        const pulsePt = this.samplePolyline(pts, pulseT);
+        const pulseGlow = ctx.createRadialGradient(
+          pulsePt.x,
+          pulsePt.y,
+          0,
+          pulsePt.x,
+          pulsePt.y,
+          14
+        );
+        pulseGlow.addColorStop(0, "rgba(224, 242, 254, 0.95)");
+        pulseGlow.addColorStop(0.5, "rgba(34, 211, 238, 0.55)");
+        pulseGlow.addColorStop(1, "rgba(34, 211, 238, 0)");
+        ctx.fillStyle = pulseGlow;
+        ctx.beginPath();
+        ctx.arc(pulsePt.x, pulsePt.y, 14, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // 2. Boundary wheels & Connection points
+      const wheelRadius = Math.max(8, cellSize * 0.32);
+      pts.forEach((p, idx) => {
+        const isEndpoint = idx === 0 || idx === pts.length - 1;
+
+        if (isEndpoint) {
+          // Rotating boundary wheel at assembly endpoints
+          ctx.save();
+          ctx.translate(p.x, p.y);
+          ctx.rotate(elapsedSec * (idx === 0 ? 0.9 : -0.9));
+
+          ctx.strokeStyle = "#7dd3fc";
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(0, 0, wheelRadius, 0, Math.PI * 2);
+          ctx.stroke();
+
+          // Wheel spokes
+          ctx.strokeStyle = "rgba(125, 211, 252, 0.65)";
+          ctx.lineWidth = 1.25;
+          for (let s = 0; s < 4; s++) {
+            const angle = (s * Math.PI) / 2;
+            ctx.beginPath();
+            ctx.moveTo(Math.cos(angle) * 3, Math.sin(angle) * 3);
+            ctx.lineTo(Math.cos(angle) * wheelRadius, Math.sin(angle) * wheelRadius);
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+
+        // Connection point node
+        ctx.fillStyle = "#082f49";
+        ctx.strokeStyle = "#22d3ee";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Control indicator badge (P1, P2, ...)
+        ctx.font = '700 10px "Segoe UI", system-ui, sans-serif';
+        ctx.fillStyle = "#bae6fd";
+        ctx.textAlign = "left";
+        ctx.textBaseline = "bottom";
+        ctx.fillText(`P${idx + 1}`, p.x + 8, p.y - 6);
+      });
+
+      // 3. Control indicator: dashed guide from last node to player marker
+      const lastPt = pts[pts.length - 1];
+      const playerPx = {
+        x: originX + (this.player.renderCol + 0.5) * cellSize,
+        y: originY + (this.player.renderRow + 0.5) * cellSize,
+      };
+      ctx.setLineDash([4, 4]);
+      ctx.strokeStyle = "rgba(56, 189, 248, 0.45)";
+      ctx.lineWidth = 1.25;
+      ctx.beginPath();
+      ctx.moveTo(lastPt.x, lastPt.y);
+      ctx.lineTo(playerPx.x, playerPx.y);
+      ctx.stroke();
+      ctx.setLineDash([]);
 
       ctx.restore();
     }

@@ -40,6 +40,7 @@
       this.dpr = 1;
       this.rafId = null;
       this.startTime = performance.now();
+      this.lastTime = this.startTime;
       this.mode = "menu"; // "menu" | "active"
 
       // Coordinate-based territory grid
@@ -52,6 +53,17 @@
         hoverCell: null, // { col, row } | null
         cursor: { col: 0, row: 0 },
         activeCells: new Set(),
+      };
+
+      // Futuristic planimeter control marker (player)
+      this.player = {
+        col: 0,
+        row: 0,
+        renderCol: 0,
+        renderRow: 0,
+        keysDown: new Set(),
+        stepTimer: 0,
+        stepInterval: 0.11, // seconds between steps when holding a key
       };
 
       this.handleResize = this.resize.bind(this);
@@ -148,9 +160,60 @@
      * @param {number} now
      */
     loop(now) {
+      const dt = Math.min(0.05, (now - this.lastTime) / 1000);
+      this.lastTime = now;
       const elapsedSec = (now - this.startTime) / 1000;
+
+      if (this.mode === "active") {
+        this.updatePlayer(dt);
+      }
+
       this.render(elapsedSec);
       this.rafId = requestAnimationFrame(this.loop);
+    }
+
+    /**
+     * Update smooth player movement and held-key stepping.
+     * @param {number} dt
+     */
+    updatePlayer(dt) {
+      const p = this.player;
+
+      // Handle held movement keys
+      let dCol = 0;
+      let dRow = 0;
+      if (p.keysDown.has("ArrowUp") || p.keysDown.has("w") || p.keysDown.has("W")) dRow -= 1;
+      if (p.keysDown.has("ArrowDown") || p.keysDown.has("s") || p.keysDown.has("S")) dRow += 1;
+      if (p.keysDown.has("ArrowLeft") || p.keysDown.has("a") || p.keysDown.has("A")) dCol -= 1;
+      if (p.keysDown.has("ArrowRight") || p.keysDown.has("d") || p.keysDown.has("D")) dCol += 1;
+
+      if (dCol !== 0 || dRow !== 0) {
+        p.stepTimer -= dt;
+        if (p.stepTimer <= 0) {
+          this.movePlayer(dCol, dRow);
+          p.stepTimer = p.stepInterval;
+        }
+      } else {
+        p.stepTimer = 0;
+      }
+
+      // Smooth exponential interpolation toward target grid cell
+      const lerpFactor = 1 - Math.exp(-22 * dt);
+      p.renderCol += (p.col - p.renderCol) * lerpFactor;
+      p.renderRow += (p.row - p.renderRow) * lerpFactor;
+    }
+
+    /**
+     * Move player by (dCol, dRow) with strict grid boundary collision.
+     */
+    movePlayer(dCol, dRow) {
+      const { cols, rows } = this.grid;
+      const nextCol = Math.max(0, Math.min(cols - 1, this.player.col + dCol));
+      const nextRow = Math.max(0, Math.min(rows - 1, this.player.row + dRow));
+      this.player.col = nextCol;
+      this.player.row = nextRow;
+      this.grid.cursor.col = nextCol;
+      this.grid.cursor.row = nextRow;
     }
 
     /**
@@ -165,6 +228,7 @@
       this.drawSubstationConduits(ctx, width, height, elapsedSec);
       if (this.mode === "active") {
         this.drawTerritoryGrid(ctx);
+        this.drawPlayerMarker(ctx, elapsedSec);
       }
       this.drawAmbientScan(ctx, width, height, elapsedSec);
       this.drawViewportFrame(ctx, width, height);
@@ -314,6 +378,62 @@
     }
 
     /**
+     * Draw the futuristic planimeter control marker at the player's smooth position.
+     */
+    drawPlayerMarker(ctx, elapsedSec) {
+      const { cellSize, originX, originY } = this.grid;
+      const cx = originX + (this.player.renderCol + 0.5) * cellSize;
+      const cy = originY + (this.player.renderRow + 0.5) * cellSize;
+      const r = Math.max(8, cellSize * 0.34);
+
+      ctx.save();
+
+      // Ambient plasma glow
+      const glow = ctx.createRadialGradient(cx, cy, 0, cx, cy, r * 1.8);
+      glow.addColorStop(0, "rgba(34, 211, 238, 0.45)");
+      glow.addColorStop(1, "rgba(34, 211, 238, 0)");
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r * 1.8, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Rotating outer reticle ring
+      ctx.translate(cx, cy);
+      ctx.rotate(elapsedSec * 1.4);
+      ctx.strokeStyle = "#22d3ee";
+      ctx.lineWidth = 1.75;
+      ctx.setLineDash([r * 0.65, r * 0.45]);
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Precision crosshair ticks
+      ctx.rotate(-elapsedSec * 1.4);
+      const tick = r * 0.45;
+      ctx.strokeStyle = "#e0f2fe";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(-r - 3, 0);
+      ctx.lineTo(-r + tick, 0);
+      ctx.moveTo(r - tick, 0);
+      ctx.lineTo(r + 3, 0);
+      ctx.moveTo(0, -r - 3);
+      ctx.lineTo(0, -r + tick);
+      ctx.moveTo(0, r - tick);
+      ctx.lineTo(0, r + 3);
+      ctx.stroke();
+
+      // Central planimeter core
+      ctx.fillStyle = "#ecfeff";
+      ctx.beginPath();
+      ctx.arc(0, 0, Math.max(2.5, cellSize * 0.09), 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.restore();
+    }
+
+    /**
      * Draw the bounded coordinate-based square grid for territory enclosure.
      */
     drawTerritoryGrid(ctx) {
@@ -405,6 +525,62 @@
         originX,
         originY + gridH + 8
       );
+
+      ctx.restore();
+    }
+
+    /**
+     * Draw the futuristic planimeter control marker at the player's smooth position.
+     */
+    drawPlayerMarker(ctx, elapsedSec) {
+      const { cellSize, originX, originY } = this.grid;
+      const cx = originX + (this.player.renderCol + 0.5) * cellSize;
+      const cy = originY + (this.player.renderRow + 0.5) * cellSize;
+      const r = Math.max(8, cellSize * 0.34);
+
+      ctx.save();
+
+      // Ambient plasma glow
+      const glow = ctx.createRadialGradient(cx, cy, 0, cx, cy, r * 1.8);
+      glow.addColorStop(0, "rgba(34, 211, 238, 0.45)");
+      glow.addColorStop(1, "rgba(34, 211, 238, 0)");
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r * 1.8, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Rotating outer reticle ring
+      ctx.translate(cx, cy);
+      ctx.rotate(elapsedSec * 1.4);
+      ctx.strokeStyle = "#22d3ee";
+      ctx.lineWidth = 1.75;
+      ctx.setLineDash([r * 0.65, r * 0.45]);
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Precision crosshair ticks
+      ctx.rotate(-elapsedSec * 1.4);
+      const tick = r * 0.45;
+      ctx.strokeStyle = "#e0f2fe";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(-r - 3, 0);
+      ctx.lineTo(-r + tick, 0);
+      ctx.moveTo(r - tick, 0);
+      ctx.lineTo(r + 3, 0);
+      ctx.moveTo(0, -r - 3);
+      ctx.lineTo(0, -r + tick);
+      ctx.moveTo(0, r - tick);
+      ctx.lineTo(0, r + 3);
+      ctx.stroke();
+
+      // Central planimeter core
+      ctx.fillStyle = "#ecfeff";
+      ctx.beginPath();
+      ctx.arc(0, 0, Math.max(2.5, cellSize * 0.09), 0, Math.PI * 2);
+      ctx.fill();
 
       ctx.restore();
     }
@@ -699,37 +875,32 @@
     window.addEventListener("keydown", (event) => {
       if (app.mode !== "active") return;
 
-      switch (event.key) {
-        case "ArrowUp":
-        case "w":
-        case "W":
-          event.preventDefault();
-          app.moveCursor(0, -1);
-          break;
-        case "ArrowDown":
-        case "s":
-        case "S":
-          event.preventDefault();
-          app.moveCursor(0, 1);
-          break;
-        case "ArrowLeft":
-        case "a":
-        case "A":
-          event.preventDefault();
-          app.moveCursor(-1, 0);
-          break;
-        case "ArrowRight":
-        case "d":
-        case "D":
-          event.preventDefault();
-          app.moveCursor(1, 0);
-          break;
-        case " ":
-        case "Enter":
-          event.preventDefault();
-          app.toggleCell(app.grid.cursor.col, app.grid.cursor.row);
-          break;
+      const moveKeys = [
+        "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight",
+        "w", "W", "a", "A", "s", "S", "d", "D",
+      ];
+
+      if (moveKeys.includes(event.key)) {
+        event.preventDefault();
+        if (!app.player.keysDown.has(event.key)) {
+          app.player.keysDown.add(event.key);
+          app.player.stepTimer = 0; // Immediate step on initial press
+        }
+        return;
       }
+
+      if (event.key === " " || event.key === "Enter") {
+        event.preventDefault();
+        app.toggleCell(app.player.col, app.player.row);
+      }
+    });
+
+    window.addEventListener("keyup", (event) => {
+      app.player.keysDown.delete(event.key);
+    });
+
+    window.addEventListener("blur", () => {
+      app.player.keysDown.clear();
     });
   }
 

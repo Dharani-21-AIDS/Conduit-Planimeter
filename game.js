@@ -10,6 +10,10 @@
     gridMinor: "rgba(38, 84, 124, 0.14)",
     gridMajor: "rgba(56, 138, 196, 0.24)",
     gridCross: "rgba(86, 186, 245, 0.35)",
+    conduitBase: "rgba(28, 86, 130, 0.32)",
+    conduitGlow: "rgba(34, 211, 238, 0.55)",
+    nodeCore: "#38bdf8",
+    nodeRing: "rgba(56, 189, 248, 0.25)",
     frameAccent: "rgba(64, 196, 255, 0.45)",
     hudText: "rgba(143, 184, 216, 0.72)",
     hudSubtle: "rgba(86, 148, 196, 0.42)",
@@ -31,6 +35,7 @@
       this.dpr = 1;
       this.rafId = null;
       this.startTime = performance.now();
+      this.mode = "menu"; // "menu" | "active"
 
       this.handleResize = this.resize.bind(this);
       this.loop = this.loop.bind(this);
@@ -43,6 +48,14 @@
       this.resize();
       window.addEventListener("resize", this.handleResize);
       this.rafId = requestAnimationFrame(this.loop);
+    }
+
+    /**
+     * Set current visual mode.
+     * @param {"menu" | "active"} mode
+     */
+    setMode(mode) {
+      this.mode = mode;
     }
 
     /**
@@ -77,6 +90,7 @@
 
       this.drawBackground(ctx, width, height);
       this.drawGrid(ctx, width, height);
+      this.drawSubstationConduits(ctx, width, height, elapsedSec);
       this.drawAmbientScan(ctx, width, height, elapsedSec);
       this.drawViewportFrame(ctx, width, height);
     }
@@ -152,6 +166,104 @@
       ctx.stroke();
     }
 
+    /**
+     * Draw ambient futuristic substation conduits and transformer nodes.
+     */
+    drawSubstationConduits(ctx, width, height, elapsedSec) {
+      const cx = width * 0.5;
+      const cy = height * 0.5;
+      const spanX = Math.min(width * 0.36, 420);
+      const spanY = Math.min(height * 0.3, 240);
+
+      const routes = [
+        [
+          { x: 0, y: cy - spanY },
+          { x: cx - spanX, y: cy - spanY },
+          { x: cx - spanX * 0.55, y: cy - spanY * 0.35 },
+          { x: cx + spanX * 0.55, y: cy - spanY * 0.35 },
+          { x: cx + spanX, y: cy - spanY },
+          { x: width, y: cy - spanY },
+        ],
+        [
+          { x: 0, y: cy + spanY },
+          { x: cx - spanX, y: cy + spanY },
+          { x: cx - spanX * 0.55, y: cy + spanY * 0.35 },
+          { x: cx + spanX * 0.55, y: cy + spanY * 0.35 },
+          { x: cx + spanX, y: cy + spanY },
+          { x: width, y: cy + spanY },
+        ],
+      ];
+
+      ctx.save();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = THEME.conduitBase;
+
+      for (const route of routes) {
+        ctx.beginPath();
+        route.forEach((pt, idx) => {
+          if (idx === 0) ctx.moveTo(pt.x, pt.y);
+          else ctx.lineTo(pt.x, pt.y);
+        });
+        ctx.stroke();
+
+        // Draw transformer nodes at interior vertices
+        for (let i = 1; i < route.length - 1; i++) {
+          const { x, y } = route[i];
+          ctx.beginPath();
+          ctx.arc(x, y, 7, 0, Math.PI * 2);
+          ctx.fillStyle = THEME.nodeRing;
+          ctx.fill();
+
+          ctx.beginPath();
+          ctx.arc(x, y, 2.5, 0, Math.PI * 2);
+          ctx.fillStyle = THEME.nodeCore;
+          ctx.fill();
+        }
+      }
+
+      // Animated plasma pulse traveling along the upper & lower conduits
+      const pulseT = (elapsedSec * 0.22) % 1;
+      for (const route of routes) {
+        const pt = this.samplePolyline(route, pulseT);
+        const glow = ctx.createRadialGradient(pt.x, pt.y, 0, pt.x, pt.y, 18);
+        glow.addColorStop(0, THEME.conduitGlow);
+        glow.addColorStop(1, "rgba(34, 211, 238, 0)");
+
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, 18, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.restore();
+    }
+
+    samplePolyline(points, t) {
+      let totalLen = 0;
+      const segLens = [];
+      for (let i = 0; i < points.length - 1; i++) {
+        const len = Math.hypot(
+          points[i + 1].x - points[i].x,
+          points[i + 1].y - points[i].y
+        );
+        segLens.push(len);
+        totalLen += len;
+      }
+
+      let target = t * totalLen;
+      for (let i = 0; i < segLens.length; i++) {
+        if (target <= segLens[i] || i === segLens.length - 1) {
+          const ratio = segLens[i] === 0 ? 0 : target / segLens[i];
+          return {
+            x: points[i].x + (points[i + 1].x - points[i].x) * ratio,
+            y: points[i].y + (points[i + 1].y - points[i].y) * ratio,
+          };
+        }
+        target -= segLens[i];
+      }
+      return points[0];
+    }
+
     drawAmbientScan(ctx, width, height, elapsedSec) {
       const scanY = ((elapsedSec * 48) % (height + 160)) - 80;
       const grad = ctx.createLinearGradient(0, scanY - 60, 0, scanY + 60);
@@ -198,12 +310,76 @@
       ctx.letterSpacing = "1.5px";
       ctx.fillStyle = THEME.hudText;
       ctx.textAlign = "left";
-      ctx.fillText("SUBSTATION // SECTOR 01", pad + 12, pad + 20);
+      ctx.fillText("PLASMA CONDUIT PLANIMETER // SECTOR 01", pad + 12, pad + 20);
 
       ctx.fillStyle = THEME.hudSubtle;
       ctx.textAlign = "right";
-      ctx.fillText("GRID STANDBY", width - pad - 12, pad + 20);
+      ctx.fillText(
+        this.mode === "active" ? "GRID ACTIVE" : "GRID STANDBY",
+        width - pad - 12,
+        pad + 20
+      );
     }
+  }
+
+  /**
+   * Manage Main Menu, Instructions, and Exit screen state transitions.
+   */
+  function initMenu(app) {
+    const mainMenu = document.getElementById("main-menu");
+    const instructionsModal = document.getElementById("instructions-modal");
+    const exitScreen = document.getElementById("exit-screen");
+    const hudMenuBtn = document.getElementById("btn-hud-menu");
+
+    const btnStart = document.getElementById("btn-start");
+    const btnInstructions = document.getElementById("btn-instructions");
+    const btnExit = document.getElementById("btn-exit");
+    const btnCloseInstructions = document.getElementById("btn-close-instructions");
+    const btnReturnMenu = document.getElementById("btn-return-menu");
+
+    function showOverlay(target) {
+      [mainMenu, instructionsModal, exitScreen].forEach((el) => {
+        const isTarget = el === target;
+        el.hidden = !isTarget;
+        el.classList.toggle("active", isTarget);
+      });
+    }
+
+    function openMainMenu() {
+      app.setMode("menu");
+      hudMenuBtn.hidden = true;
+      showOverlay(mainMenu);
+    }
+
+    function startGame() {
+      app.setMode("active");
+      showOverlay(null);
+      hudMenuBtn.hidden = false;
+    }
+
+    function openInstructions() {
+      showOverlay(instructionsModal);
+    }
+
+    function exitGame() {
+      app.setMode("menu");
+      hudMenuBtn.hidden = true;
+      window.close();
+      showOverlay(exitScreen);
+    }
+
+    btnStart.addEventListener("click", startGame);
+    btnInstructions.addEventListener("click", openInstructions);
+    btnExit.addEventListener("click", exitGame);
+    btnCloseInstructions.addEventListener("click", openMainMenu);
+    btnReturnMenu.addEventListener("click", openMainMenu);
+    hudMenuBtn.addEventListener("click", openMainMenu);
+
+    window.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && app.mode === "active") {
+        openMainMenu();
+      }
+    });
   }
 
   window.addEventListener("DOMContentLoaded", () => {
@@ -212,5 +388,6 @@
 
     const app = new SubstationCanvas(canvas);
     app.init();
+    initMenu(app);
   });
 })();

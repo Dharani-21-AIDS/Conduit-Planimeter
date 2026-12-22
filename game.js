@@ -71,7 +71,9 @@
       this.hazards = {
         enabled: false,
         surges: [],
-        spawnTimer: 2.0,
+        movingArcs: [],
+        playerHits: 0,
+        maxHits: 3,
       };
 
       // Plasma-conduit planimeter assembly
@@ -333,56 +335,90 @@
     }
 
     /**
-     * Update electrical voltage surge hazards and check player collision.
+     * Initialize predictable patrolling electrical arc hazards for Level 2+.
+     */
+    initLevel2Hazards() {
+      this.hazards.playerHits = 0;
+      this.hazards.movingArcs = [
+        {
+          axis: "x", // moves horizontally along row 5
+          fixedIndex: 5,
+          pos: 4,
+          min: 3,
+          max: 20,
+          dir: 1,
+          speed: 3.5, // cells per second
+          phase: "warning",
+          timer: 1.4,
+        },
+        {
+          axis: "y", // moves vertically along col 14
+          fixedIndex: 14,
+          pos: 10,
+          min: 2,
+          max: 11,
+          dir: -1,
+          speed: 2.8,
+          phase: "warning",
+          timer: 1.4,
+        },
+      ];
+    }
+
+    /**
+     * Update moving electrical arc hazards and check player collision.
      * @param {number} dt
      */
     updateHazards(dt) {
       const h = this.hazards;
       if (!h.enabled) return;
-      const { cols, rows } = this.grid;
 
-      h.spawnTimer -= dt;
-      if (h.spawnTimer <= 0 && h.surges.length < 2) {
-        const isRow = Math.random() < 0.5;
-        const index = isRow
-          ? Math.floor(Math.random() * rows)
-          : Math.floor(Math.random() * cols);
+      for (const arc of h.movingArcs) {
+        arc.timer -= dt;
 
-        h.surges.push({
-          type: isRow ? "row" : "col",
-          index,
-          phase: "warning", // "warning" | "active"
-          timer: 1.6, // 1.6s fair warning before surge activates
-        });
-        h.spawnTimer = 2.8;
-      }
+        if (arc.phase === "warning" && arc.timer <= 0) {
+          arc.phase = "active";
+          arc.timer = 2.6;
+        } else if (arc.phase === "active") {
+          arc.pos += arc.dir * arc.speed * dt;
+          if (arc.pos >= arc.max) {
+            arc.pos = arc.max;
+            arc.dir = -1;
+          } else if (arc.pos <= arc.min) {
+            arc.pos = arc.min;
+            arc.dir = 1;
+          }
 
-      for (let i = h.surges.length - 1; i >= 0; i--) {
-        const surge = h.surges[i];
-        surge.timer -= dt;
-
-        if (surge.phase === "warning" && surge.timer <= 0) {
-          surge.phase = "active";
-          surge.timer = 1.2; // 1.2s active plasma arc
-        } else if (surge.phase === "active" && surge.timer <= 0) {
-          h.surges.splice(i, 1);
-          continue;
+          if (arc.timer <= 0) {
+            arc.phase = "cooldown";
+            arc.timer = 1.0;
+          }
+        } else if (arc.phase === "cooldown" && arc.timer <= 0) {
+          arc.phase = "warning";
+          arc.timer = 1.4;
         }
 
-        // Collision detection when surge is active
-        if (surge.phase === "active" && this.player.hitCooldown <= 0) {
-          const hit =
-            (surge.type === "row" && this.player.row === surge.index) ||
-            (surge.type === "col" && this.player.col === surge.index);
+        // Collision detection when arc is active
+        if (arc.phase === "active" && this.player.hitCooldown <= 0) {
+          const arcCol = arc.axis === "x" ? Math.round(arc.pos) : arc.fixedIndex;
+          const arcRow = arc.axis === "y" ? Math.round(arc.pos) : arc.fixedIndex;
 
-          if (hit) {
+          if (this.player.col === arcCol && this.player.row === arcRow) {
             this.player.hitCooldown = 1.2;
+            h.playerHits += 1;
+
             if (window.gameHUD) {
               const nextScore = Math.max(0, window.gameHUD.state.score - 100);
               window.gameHUD.update({
                 score: nextScore,
-                status: "SURGE HIT!",
+                status: `ARC HIT (${h.playerHits}/${h.maxHits})`,
               });
+            }
+
+            if (h.playerHits >= h.maxHits && this.onLevelLose) {
+              this.onLevelLose(
+                `Substation overload: struck ${h.maxHits} times by moving plasma arcs.`
+              );
             }
           }
         }
@@ -1102,67 +1138,82 @@
     }
 
     /**
-     * Draw warning indicators and animated plasma arcs for voltage surge hazards.
+     * Draw warning indicators and animated moving plasma arcs.
      */
     drawHazards(ctx, elapsedSec) {
-      const { surges } = this.hazards;
-      if (surges.length === 0) return;
+      const { movingArcs, enabled } = this.hazards;
+      if (!enabled || movingArcs.length === 0) return;
 
-      const { cols, rows, cellSize, originX, originY } = this.grid;
-      const gridW = cols * cellSize;
-      const gridH = rows * cellSize;
+      const { cellSize, originX, originY } = this.grid;
 
       ctx.save();
 
-      for (const surge of surges) {
-        const isRow = surge.type === "row";
-        const x1 = isRow ? originX : originX + (surge.index + 0.5) * cellSize;
-        const y1 = isRow ? originY + (surge.index + 0.5) * cellSize : originY;
-        const x2 = isRow ? originX + gridW : x1;
-        const y2 = isRow ? y1 : originY + gridH;
+      for (const arc of movingArcs) {
+        const col = arc.axis === "x" ? arc.pos : arc.fixedIndex;
+        const row = arc.axis === "y" ? arc.pos : arc.fixedIndex;
+        const cx = originX + (col + 0.5) * cellSize;
+        const cy = originY + (row + 0.5) * cellSize;
 
-        if (surge.phase === "warning") {
+        // Draw subtle patrol track
+        const x1 = originX + ((arc.axis === "x" ? arc.min : arc.fixedIndex) + 0.5) * cellSize;
+        const y1 = originY + ((arc.axis === "y" ? arc.min : arc.fixedIndex) + 0.5) * cellSize;
+        const x2 = originX + ((arc.axis === "x" ? arc.max : arc.fixedIndex) + 0.5) * cellSize;
+        const y2 = originY + ((arc.axis === "y" ? arc.max : arc.fixedIndex) + 0.5) * cellSize;
+
+        ctx.strokeStyle = "rgba(251, 191, 36, 0.16)";
+        ctx.lineWidth = 1;
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        if (arc.phase === "warning") {
           const pulse = 0.45 + 0.45 * Math.sin(elapsedSec * 14);
           ctx.strokeStyle = `rgba(251, 191, 36, ${pulse.toFixed(2)})`;
           ctx.lineWidth = 2;
-          ctx.setLineDash([6, 6]);
           ctx.beginPath();
-          ctx.moveTo(x1, y1);
-          ctx.lineTo(x2, y2);
+          ctx.arc(cx, cy, cellSize * 0.42, 0, Math.PI * 2);
           ctx.stroke();
-          ctx.setLineDash([]);
 
-          // Warning endpoint badges
           ctx.fillStyle = `rgba(251, 191, 36, ${Math.min(1, pulse + 0.2).toFixed(2)})`;
-          ctx.font = '700 11px "Segoe UI", system-ui, sans-serif';
+          ctx.font = '700 12px "Segoe UI", system-ui, sans-serif';
           ctx.textAlign = "center";
           ctx.textBaseline = "middle";
-          ctx.fillText("!", x1 + (isRow ? -10 : 0), y1 + (isRow ? 0 : -10));
-          ctx.fillText("!", x2 + (isRow ? 10 : 0), y2 + (isRow ? 0 : 10));
-        } else {
-          // Active animated jagged plasma arc
-          const segments = 18;
-          const jitter = cellSize * 0.22;
-
+          ctx.fillText("!", cx, cy);
+        } else if (arc.phase === "active") {
+          // Animated electric plasma arc node
+          const r = cellSize * 0.45;
+          const glow = ctx.createRadialGradient(cx, cy, 0, cx, cy, r * 1.6);
+          glow.addColorStop(0, "rgba(224, 242, 254, 0.95)");
+          glow.addColorStop(0.5, "rgba(56, 189, 248, 0.55)");
+          glow.addColorStop(1, "rgba(56, 189, 248, 0)");
+          ctx.fillStyle = glow;
           ctx.beginPath();
-          ctx.moveTo(x1, y1);
-          for (let s = 1; s < segments; s++) {
-            const t = s / segments;
-            const bx = x1 + (x2 - x1) * t;
-            const by = y1 + (y2 - y1) * t;
-            const offset = (Math.random() - 0.5) * 2 * jitter;
-            ctx.lineTo(isRow ? bx : bx + offset, isRow ? by + offset : by);
-          }
-          ctx.lineTo(x2, y2);
+          ctx.arc(cx, cy, r * 1.6, 0, Math.PI * 2);
+          ctx.fill();
 
-          // Outer electric-cyan aura
-          ctx.strokeStyle = "rgba(56, 189, 248, 0.55)";
-          ctx.lineWidth = 7;
-          ctx.stroke();
-
-          // Inner white-hot plasma core
+          // Jagged electric bolts radiating from the moving arc
           ctx.strokeStyle = "#e0f2fe";
           ctx.lineWidth = 2;
+          for (let b = 0; b < 4; b++) {
+            const ang = elapsedSec * 8 + (b * Math.PI) / 2;
+            ctx.beginPath();
+            ctx.moveTo(cx, cy);
+            ctx.lineTo(
+              cx + Math.cos(ang + 0.25) * r * 0.6,
+              cy + Math.sin(ang + 0.25) * r * 0.6
+            );
+            ctx.lineTo(cx + Math.cos(ang) * r, cy + Math.sin(ang) * r);
+            ctx.stroke();
+          }
+        } else {
+          // Cooldown state: dim grounded node
+          ctx.strokeStyle = "rgba(100, 116, 139, 0.45)";
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.arc(cx, cy, cellSize * 0.25, 0, Math.PI * 2);
           ctx.stroke();
         }
       }
@@ -2044,6 +2095,11 @@
     function resetBoardForLevel(level) {
       app.hazards.enabled = level > 1;
       app.hazards.surges = [];
+      if (level > 1) {
+        app.initLevel2Hazards();
+      } else {
+        app.hazards.movingArcs = [];
+      }
       app.planimeter.nodes = [];
       app.planimeter.closed = false;
       app.planimeter.enclosedCells = [];

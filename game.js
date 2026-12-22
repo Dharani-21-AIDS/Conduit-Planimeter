@@ -228,15 +228,33 @@
       if (areaSqM === targetArea) {
         p.result = "success";
         p.feedbackText = `TARGET ACHIEVED: ${areaSqM} m² (${cellCount} CELLS)`;
+
+        const level = window.gameHUD ? window.gameHUD.state.level : 1;
+        const timeLeft = window.gameHUD ? window.gameHUD.state.timeRemaining : 0;
+        const territoryPts = areaSqM;
+        const levelBonus = level * 500;
+        const timeBonus = timeLeft * 10;
+        const noHitBonus = this.hazards.playerHits === 0 ? 150 : 0;
+        const earned = territoryPts + levelBonus + timeBonus + noHitBonus;
+
         if (window.gameHUD) {
           window.gameHUD.update({
             enclosedArea: areaSqM,
-            score: window.gameHUD.state.score + areaSqM,
+            score: window.gameHUD.state.score + earned,
             status: "TARGET MATCHED",
           });
         }
         if (this.onLevelWin) {
-          this.onLevelWin(areaSqM, cellCount);
+          this.onLevelWin({
+            areaSqM,
+            cellCount,
+            territoryPts,
+            levelBonus,
+            timeBonus,
+            noHitBonus,
+            earned,
+            totalScore: window.gameHUD ? window.gameHUD.state.score : earned,
+          });
         }
       } else {
         p.result = "failure";
@@ -2160,15 +2178,23 @@
       hud.startTimer();
     }
 
-    app.onLevelWin = (areaSqM, cellCount) => {
+    app.onLevelWin = (summary) => {
       hud.stopTimer();
-      victoryMessage.textContent = `Enclosed ${areaSqM} m² (${cellCount} cells) — exact target match achieved.`;
+      victoryMessage.innerHTML =
+        `Enclosed ${summary.areaSqM} m² (${summary.cellCount} cells).<br><br>` +
+        `<strong>Score Summary</strong><br>` +
+        `Territory Accuracy: +${summary.territoryPts.toLocaleString()}<br>` +
+        `Level Completion Bonus: +${summary.levelBonus.toLocaleString()}<br>` +
+        `Efficiency Bonus (Time + Integrity): +${(summary.timeBonus + summary.noHitBonus).toLocaleString()}<br>` +
+        `<strong>Total Score: ${summary.totalScore.toLocaleString()}</strong>`;
       showOverlay(victoryScreen);
     };
 
     app.onLevelLose = (reason) => {
       hud.stopTimer();
-      retryMessage.textContent = reason;
+      retryMessage.innerHTML =
+        `${reason}<br><br>` +
+        `<strong>Final Score: ${hud.state.score.toLocaleString()}</strong>`;
       showOverlay(retryScreen);
     };
 

@@ -76,6 +76,13 @@
         maxHits: 3,
       };
 
+      // Rotating spotlight system
+      this.spotlight = {
+        angle: 0,
+        speed: 0.5,
+        halfCone: Math.PI / 6,
+      };
+
       // Plasma-conduit planimeter assembly
       this.planimeter = {
         nodes: [
@@ -291,6 +298,11 @@
       const elapsedSec = (now - this.startTime) / 1000;
 
       if (this.mode === "active") {
+        const isLevel2 = window.gameHUD && window.gameHUD.state.level >= 2;
+        const targetSpeed = isLevel2 ? 0.72 : 0.45;
+        this.spotlight.speed += (targetSpeed - this.spotlight.speed) * Math.min(1, 3 * dt);
+        this.spotlight.angle = (this.spotlight.angle + this.spotlight.speed * dt) % (Math.PI * 2);
+
         this.updatePlayer(dt);
         this.updateHazards(dt);
       }
@@ -1089,16 +1101,23 @@
     }
 
     /**
-     * Clip grid and planimeter assembly to a smoothly rotating spotlight cone,
-     * while keeping the player marker always visible outside the clip.
+     * Clip grid, planimeter assembly, and hazards to a smoothly rotating spotlight cone,
+     * restricting visibility outside the cone while keeping HUD and player marker visible.
      */
     drawWithSpotlight(ctx, elapsedSec) {
       const { cols, rows, cellSize, originX, originY } = this.grid;
-      const cx = originX + (cols * cellSize) * 0.5;
-      const cy = originY + (rows * cellSize) * 0.5;
-      const radius = Math.hypot(cols * cellSize, rows * cellSize) * 0.65;
-      const angle = elapsedSec * 0.55;
-      const halfCone = Math.PI / 6; // 30-degree half-angle (60-degree cone)
+      const gridW = cols * cellSize;
+      const gridH = rows * cellSize;
+      const cx = originX + gridW * 0.5;
+      const cy = originY + gridH * 0.5;
+      const radius = Math.hypot(gridW, gridH) * 0.65;
+      const { angle, halfCone } = this.spotlight;
+
+      // Dimmed darkness mask over the grid area outside the spotlight cone
+      ctx.save();
+      ctx.fillStyle = "rgba(3, 6, 12, 0.78)";
+      ctx.fillRect(originX, originY, gridW, gridH);
+      ctx.restore();
 
       ctx.save();
 
@@ -1109,31 +1128,39 @@
       ctx.closePath();
       ctx.clip();
 
-      // Subtle volumetric spotlight beam inside the cone
-      const beam = ctx.createRadialGradient(cx, cy, 8, cx, cy, radius);
-      beam.addColorStop(0, "rgba(56, 189, 248, 0.14)");
-      beam.addColorStop(0.6, "rgba(14, 165, 233, 0.06)");
+      // Volumetric spotlight beam inside the cone
+      const beam = ctx.createRadialGradient(cx, cy, 6, cx, cy, radius);
+      beam.addColorStop(0, "rgba(56, 189, 248, 0.22)");
+      beam.addColorStop(0.55, "rgba(14, 165, 233, 0.08)");
       beam.addColorStop(1, "rgba(6, 182, 212, 0)");
       ctx.fillStyle = beam;
-      ctx.fillRect(originX - 20, originY - 20, cols * cellSize + 40, rows * cellSize + 40);
+      ctx.fillRect(originX - 20, originY - 20, gridW + 40, gridH + 40);
 
-      // Render grid, planimeter assembly, and hazards inside the spotlight cone
+      // Render grid, planimeter assembly, and hazards only inside the spotlight cone
       this.drawTerritoryGrid(ctx);
       this.drawPlanimeterAssembly(ctx, elapsedSec);
       this.drawHazards(ctx, elapsedSec);
 
       ctx.restore();
 
-      // Draw subtle cone edge lines so the sweep boundary is legible
+      // Subtle glowing cone edge lines & central emitter hub
       ctx.save();
-      ctx.strokeStyle = "rgba(56, 189, 248, 0.28)";
-      ctx.lineWidth = 1.25;
+      ctx.strokeStyle = "rgba(56, 189, 248, 0.34)";
+      ctx.lineWidth = 1.5;
       ctx.beginPath();
       ctx.moveTo(cx, cy);
       ctx.lineTo(cx + Math.cos(angle - halfCone) * radius, cy + Math.sin(angle - halfCone) * radius);
       ctx.moveTo(cx, cy);
       ctx.lineTo(cx + Math.cos(angle + halfCone) * radius, cy + Math.sin(angle + halfCone) * radius);
       ctx.stroke();
+
+      const hubGlow = ctx.createRadialGradient(cx, cy, 0, cx, cy, 16);
+      hubGlow.addColorStop(0, "rgba(125, 211, 252, 0.55)");
+      hubGlow.addColorStop(1, "rgba(56, 189, 248, 0)");
+      ctx.fillStyle = hubGlow;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 16, 0, Math.PI * 2);
+      ctx.fill();
       ctx.restore();
     }
 

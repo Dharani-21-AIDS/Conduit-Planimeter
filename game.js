@@ -218,17 +218,16 @@
 
       if (areaSqM === targetArea) {
         p.result = "success";
-        const level = window.gameHUD ? window.gameHUD.state.level : 1;
-        p.feedbackText =
-          level === 1
-            ? `LEVEL 1 COMPLETE! ${areaSqM} m² (${cellCount} CELLS) — PRESS N FOR LEVEL 2`
-            : `TARGET ACHIEVED: ${areaSqM} m² (${cellCount} CELLS)`;
+        p.feedbackText = `TARGET ACHIEVED: ${areaSqM} m² (${cellCount} CELLS)`;
         if (window.gameHUD) {
           window.gameHUD.update({
             enclosedArea: areaSqM,
             score: window.gameHUD.state.score + areaSqM,
             status: "TARGET MATCHED",
           });
+        }
+        if (this.onLevelWin) {
+          this.onLevelWin(areaSqM, cellCount);
         }
       } else {
         p.result = "failure";
@@ -239,6 +238,9 @@
             enclosedArea: areaSqM,
             status: areaSqM < targetArea ? "AREA TOO LOW" : "AREA TOO HIGH",
           });
+        }
+        if (this.onLevelLose) {
+          this.onLevelLose(p.feedbackText);
         }
       }
     }
@@ -1925,6 +1927,9 @@
           this.state.status = "TIME EXPIRED";
           this.render();
           this.stopTimer();
+          if (this.onTimeExpired) {
+            this.onTimeExpired();
+          }
         }
       }, 1000);
     }
@@ -1975,6 +1980,10 @@
     const mainMenu = document.getElementById("main-menu");
     const instructionsModal = document.getElementById("instructions-modal");
     const exitScreen = document.getElementById("exit-screen");
+    const victoryScreen = document.getElementById("victory-screen");
+    const retryScreen = document.getElementById("retry-screen");
+    const victoryMessage = document.getElementById("victory-message");
+    const retryMessage = document.getElementById("retry-message");
     const hudMenuBtn = document.getElementById("btn-hud-menu");
 
     const btnStart = document.getElementById("btn-start");
@@ -1982,13 +1991,19 @@
     const btnExit = document.getElementById("btn-exit");
     const btnCloseInstructions = document.getElementById("btn-close-instructions");
     const btnReturnMenu = document.getElementById("btn-return-menu");
+    const btnNextLevel = document.getElementById("btn-next-level");
+    const btnVictoryMenu = document.getElementById("btn-victory-menu");
+    const btnRetryLevel = document.getElementById("btn-retry-level");
+    const btnRetryMenu = document.getElementById("btn-retry-menu");
 
     function showOverlay(target) {
-      [mainMenu, instructionsModal, exitScreen].forEach((el) => {
-        const isTarget = el === target;
-        el.hidden = !isTarget;
-        el.classList.toggle("active", isTarget);
-      });
+      [mainMenu, instructionsModal, exitScreen, victoryScreen, retryScreen].forEach(
+        (el) => {
+          const isTarget = el === target;
+          el.hidden = !isTarget;
+          el.classList.toggle("active", isTarget);
+        }
+      );
     }
 
     function openMainMenu() {
@@ -2026,11 +2041,68 @@
       showOverlay(exitScreen);
     }
 
+    function resetBoardForLevel(level) {
+      app.hazards.enabled = level > 1;
+      app.hazards.surges = [];
+      app.planimeter.nodes = [];
+      app.planimeter.closed = false;
+      app.planimeter.enclosedCells = [];
+      app.planimeter.result = null;
+      app.planimeter.feedbackText = "";
+    }
+
+    function nextLevel() {
+      const nextLvl = hud.state.level + 1;
+      resetBoardForLevel(nextLvl);
+      showOverlay(null);
+      hud.update({
+        level: nextLvl,
+        targetArea: nextLvl === 1 ? 600 : 1200,
+        enclosedArea: 0,
+        timeRemaining: 120,
+        status: "NOMINAL",
+      });
+      hud.startTimer();
+    }
+
+    function retryLevel() {
+      const currLvl = hud.state.level;
+      resetBoardForLevel(currLvl);
+      showOverlay(null);
+      hud.update({
+        enclosedArea: 0,
+        timeRemaining: 120,
+        status: "NOMINAL",
+      });
+      hud.startTimer();
+    }
+
+    app.onLevelWin = (areaSqM, cellCount) => {
+      hud.stopTimer();
+      victoryMessage.textContent = `Enclosed ${areaSqM} m² (${cellCount} cells) — exact target match achieved.`;
+      showOverlay(victoryScreen);
+    };
+
+    app.onLevelLose = (reason) => {
+      hud.stopTimer();
+      retryMessage.textContent = reason;
+      showOverlay(retryScreen);
+    };
+
+    hud.onTimeExpired = () => {
+      retryMessage.textContent = "Time expired before enclosing the target territory.";
+      showOverlay(retryScreen);
+    };
+
     btnStart.addEventListener("click", startGame);
     btnInstructions.addEventListener("click", openInstructions);
     btnExit.addEventListener("click", exitGame);
     btnCloseInstructions.addEventListener("click", openMainMenu);
     btnReturnMenu.addEventListener("click", openMainMenu);
+    btnNextLevel.addEventListener("click", nextLevel);
+    btnVictoryMenu.addEventListener("click", openMainMenu);
+    btnRetryLevel.addEventListener("click", retryLevel);
+    btnRetryMenu.addEventListener("click", openMainMenu);
     hudMenuBtn.addEventListener("click", openMainMenu);
 
     window.addEventListener("keydown", (event) => {

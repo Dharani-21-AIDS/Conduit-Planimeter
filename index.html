@@ -3,13 +3,146 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>GHOST OPERATIVE</title>
+  <title>Plasma Conduit Planimeter</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
-  <main class="game-container">
-    <canvas id="gameCanvas" width="960" height="540" aria-label="GHOST OPERATIVE Game Canvas"></canvas>
-  </main>
+  <canvas id="game-canvas" aria-label="Substation Strategy Game Canvas"></canvas>
+
+  <!-- Main Menu Overlay -->
+  <div id="main-menu" class="overlay active" role="dialog" aria-labelledby="game-title">
+    <div class="menu-panel">
+      <div class="panel-header">
+        <span class="status-dot"></span>
+        <span class="sector-tag">SUBSTATION // SECTOR 01</span>
+      </div>
+
+      <h1 id="game-title" class="game-title">
+        Plasma Conduit<br />
+        <span>Planimeter</span>
+      </h1>
+      <p class="subtitle">High-Voltage Grid Routing &amp; Area Telemetry</p>
+
+      <nav class="menu-actions" aria-label="Main Menu">
+        <button id="btn-start" class="menu-btn primary" type="button">
+          <span class="btn-prefix">01</span>
+          <span class="btn-label">Start Game</span>
+        </button>
+        <button id="btn-instructions" class="menu-btn" type="button">
+          <span class="btn-prefix">02</span>
+          <span class="btn-label">Instructions</span>
+        </button>
+        <button id="btn-exit" class="menu-btn danger" type="button">
+          <span class="btn-prefix">03</span>
+          <span class="btn-label">Exit</span>
+        </button>
+      </nav>
+
+      <div class="panel-footer">
+        <span>SYS.READY</span>
+        <span>v0.1.0</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Instructions Modal -->
+  <div id="instructions-modal" class="overlay" role="dialog" aria-labelledby="instructions-title" hidden>
+    <div class="menu-panel modal-panel">
+      <div class="panel-header">
+        <span class="status-dot"></span>
+        <span class="sector-tag">OPERATIONS MANUAL</span>
+      </div>
+
+      <h2 id="instructions-title" class="modal-title">Instructions</h2>
+
+      <div class="instructions-body">
+        <div class="instruction-item">
+          <h3>Objective</h3>
+          <p>Route high-voltage plasma conduits across the substation grid to enclose and energize target sectors.</p>
+        </div>
+        <div class="instruction-item">
+          <h3>Planimeter Telemetry</h3>
+          <p>Closed conduit loops are measured by the planimeter to calculate active field area and power output.</p>
+        </div>
+        <div class="instruction-item">
+          <h3>Grid Stability</h3>
+          <p>Avoid overloading transformer nodes or crossing unstable fault lines while expanding your network.</p>
+        </div>
+      </div>
+
+      <div class="modal-actions">
+        <button id="btn-close-instructions" class="menu-btn primary" type="button">
+          <span class="btn-prefix">&larr;</span>
+          <span class="btn-label">Back to Menu</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Exit Screen -->
+  <div id="exit-screen" class="overlay" role="dialog" aria-labelledby="exit-title" hidden>
+    <div class="menu-panel modal-panel">
+      <div class="panel-header">
+        <span class="status-dot offline"></span>
+        <span class="sector-tag">SESSION TERMINATED</span>
+      </div>
+
+      <h2 id="exit-title" class="modal-title">Substation Offline</h2>
+      <p class="exit-message">
+        All plasma conduits have been safely grounded. You may now close this browser tab.
+      </p>
+
+      <div class="modal-actions">
+        <button id="btn-return-menu" class="menu-btn" type="button">
+          <span class="btn-prefix">&#8635;</span>
+          <span class="btn-label">Return to Menu</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- In-Game HUD -->
+  <header id="game-hud" class="game-hud" aria-label="Substation Telemetry HUD" hidden>
+    <div class="hud-group">
+      <div class="hud-card">
+        <span class="hud-label">Level</span>
+        <span id="hud-level" class="hud-value">01</span>
+      </div>
+      <div class="hud-card">
+        <span class="hud-label">Score</span>
+        <span id="hud-score" class="hud-value">0</span>
+      </div>
+      <div class="hud-card">
+        <span class="hud-label">Status</span>
+        <span id="hud-status" class="hud-value status-nominal">NOMINAL</span>
+      </div>
+    </div>
+
+    <div class="hud-group">
+      <div class="hud-card wide">
+        <div class="hud-row">
+          <span class="hud-label">Enclosed / Target Area</span>
+          <span class="hud-value">
+            <span id="hud-enclosed-area">0</span>
+            <span class="hud-unit">/ <span id="hud-target-area">1200</span> m&sup2;</span>
+          </span>
+        </div>
+        <div class="hud-progress-track" aria-hidden="true">
+          <div id="hud-area-bar" class="hud-progress-fill" style="width: 0%;"></div>
+        </div>
+      </div>
+      <div class="hud-card">
+        <span class="hud-label">Timer</span>
+        <span id="hud-timer" class="hud-value">02:00</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- Minimal In-Game Menu Return Button -->
+  <button id="btn-hud-menu" class="hud-menu-btn" type="button" hidden>
+    Menu (ESC)
+  </button>
+
   <script src="game.js"></script>
 </body>
 </html>

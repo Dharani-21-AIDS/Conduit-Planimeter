@@ -2,6 +2,112 @@
   "use strict";
 
   /**
+   * Procedural Web Audio API sound effects & ambient substation background music.
+   */
+  class SoundManager {
+    constructor() {
+      this.ctx = null;
+      this.muted = false;
+      this.bgmInterval = null;
+      this.bgmStep = 0;
+    }
+
+    ensureContext() {
+      if (!this.ctx) {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (AudioCtx) {
+          this.ctx = new AudioCtx();
+        }
+      }
+      if (this.ctx && this.ctx.state === "suspended") {
+        this.ctx.resume();
+      }
+    }
+
+    toggleMute() {
+      this.muted = !this.muted;
+      if (this.muted) {
+        this.stopMusic();
+      } else {
+        this.startMusic();
+      }
+      return this.muted;
+    }
+
+    playTone(freq, duration, type = "sine", gainVal = 0.08, slideTo = null) {
+      if (this.muted) return;
+      this.ensureContext();
+      if (!this.ctx) return;
+
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, now);
+      if (slideTo !== null) {
+        osc.frequency.exponentialRampToValueAtTime(Math.max(20, slideTo), now + duration);
+      }
+
+      gain.gain.setValueAtTime(gainVal, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + duration);
+    }
+
+    playMove() {
+      this.playTone(260, 0.045, "triangle", 0.035, 320);
+    }
+
+    playTrace() {
+      this.playTone(520, 0.09, "sine", 0.06, 780);
+    }
+
+    playEnclose() {
+      this.playTone(440, 0.18, "sine", 0.07, 660);
+      setTimeout(() => this.playTone(660, 0.22, "triangle", 0.06, 880), 70);
+    }
+
+    playSurgeHit() {
+      this.playTone(150, 0.22, "sawtooth", 0.09, 65);
+    }
+
+    playVictory() {
+      [523.25, 659.25, 783.99, 1046.5].forEach((f, idx) => {
+        setTimeout(() => this.playTone(f, 0.2, "triangle", 0.07), idx * 85);
+      });
+    }
+
+    playFailure() {
+      [330, 260, 180].forEach((f, idx) => {
+        setTimeout(() => this.playTone(f, 0.22, "sawtooth", 0.06), idx * 110);
+      });
+    }
+
+    startMusic() {
+      if (this.muted || this.bgmInterval !== null) return;
+      this.ensureContext();
+      const notes = [110, 130.81, 146.83, 164.81, 146.83, 130.81];
+      this.bgmInterval = window.setInterval(() => {
+        if (this.muted) return;
+        const freq = notes[this.bgmStep % notes.length];
+        this.playTone(freq, 0.42, "sine", 0.025);
+        this.bgmStep += 1;
+      }, 480);
+    }
+
+    stopMusic() {
+      if (this.bgmInterval !== null) {
+        clearInterval(this.bgmInterval);
+        this.bgmInterval = null;
+      }
+    }
+  }
+
+  /**
    * Theme palette for the dark futuristic substation canvas.
    */
   const THEME = {
@@ -201,8 +307,10 @@
       const idx = p.nodes.findIndex((n) => n.col === col && n.row === row);
       if (idx !== -1) {
         p.nodes.splice(idx, 1);
+        if (this.sound) this.sound.playTrace();
       } else {
         p.nodes.push({ col, row });
+        if (this.sound) this.sound.playTrace();
         if (window.gameHUD) {
           window.gameHUD.update({ status: "ROUTING" });
         }
@@ -227,6 +335,7 @@
 
       if (areaSqM === targetArea) {
         p.result = "success";
+        if (this.sound) this.sound.playVictory();
         p.feedbackText = `TARGET ACHIEVED: ${areaSqM} m² (${cellCount} CELLS)`;
 
         const level = window.gameHUD ? window.gameHUD.state.level : 1;
@@ -258,6 +367,7 @@
         }
       } else {
         p.result = "failure";
+        if (this.sound) this.sound.playEnclose();
         const diff = areaSqM < targetArea ? "TOO LOW" : "TOO HIGH";
         p.feedbackText = `AREA ${diff}: ${areaSqM} / ${targetArea} m² (${cellCount} / ${targetCells} CELLS)`;
         if (window.gameHUD) {
@@ -436,6 +546,7 @@
           if (this.player.col === arcCol && this.player.row === arcRow) {
             this.player.hitCooldown = 1.2;
             h.playerHits += 1;
+            if (this.sound) this.sound.playSurgeHit();
 
             if (window.gameHUD) {
               const nextScore = Math.max(0, window.gameHUD.state.score - 100);
@@ -462,6 +573,9 @@
       const { cols, rows } = this.grid;
       const nextCol = Math.max(0, Math.min(cols - 1, this.player.col + dCol));
       const nextRow = Math.max(0, Math.min(rows - 1, this.player.row + dRow));
+      if (nextCol !== this.player.col || nextRow !== this.player.row) {
+        if (this.sound) this.sound.playMove();
+      }
       this.player.col = nextCol;
       this.player.row = nextRow;
       this.grid.cursor.col = nextCol;
@@ -2081,6 +2195,7 @@
     const victoryMessage = document.getElementById("victory-message");
     const retryMessage = document.getElementById("retry-message");
     const hudMenuBtn = document.getElementById("btn-hud-menu");
+    const hudAudioBtn = document.getElementById("btn-hud-audio");
 
     const btnStart = document.getElementById("btn-start");
     const btnInstructions = document.getElementById("btn-instructions");
@@ -2105,24 +2220,22 @@
     function openMainMenu() {
       app.setMode("menu");
       hud.hide();
+      if (app.sound) app.sound.stopMusic();
       hudMenuBtn.hidden = true;
+      hudAudioBtn.hidden = true;
       showOverlay(mainMenu);
     }
 
     function startGame() {
       app.setMode("active");
-      app.hazards.enabled = false;
-      app.hazards.surges = [];
-      app.planimeter.nodes = [];
-      app.planimeter.closed = false;
-      app.planimeter.enclosedCells = [];
-      app.planimeter.result = null;
-      app.planimeter.feedbackText = "";
+      resetBoardForLevel(1);
       showOverlay(null);
       hud.reset();
       hud.show();
       hud.startTimer();
+      if (app.sound) app.sound.startMusic();
       hudMenuBtn.hidden = false;
+      hudAudioBtn.hidden = false;
     }
 
     function openInstructions() {
@@ -2192,6 +2305,7 @@
 
     app.onLevelLose = (reason) => {
       hud.stopTimer();
+      if (app.sound) app.sound.playFailure();
       retryMessage.innerHTML =
         `${reason}<br><br>` +
         `<strong>Final Score: ${hud.state.score.toLocaleString()}</strong>`;
@@ -2213,6 +2327,11 @@
     btnRetryLevel.addEventListener("click", retryLevel);
     btnRetryMenu.addEventListener("click", openMainMenu);
     hudMenuBtn.addEventListener("click", openMainMenu);
+    hudAudioBtn.addEventListener("click", () => {
+      if (!app.sound) return;
+      const muted = app.sound.toggleMute();
+      hudAudioBtn.textContent = muted ? "Audio: OFF" : "Audio: ON";
+    });
 
     window.addEventListener("keydown", (event) => {
       if (event.key === "Escape" && app.mode === "active") {
@@ -2308,6 +2427,7 @@
     if (!canvas) return;
 
     const app = new SubstationCanvas(canvas);
+    app.sound = new SoundManager();
     const hud = new GameHUD();
     window.gameHUD = hud;
 

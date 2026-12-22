@@ -323,9 +323,121 @@
   }
 
   /**
+   * Manage dynamic in-game HUD state and DOM updates.
+   */
+  class GameHUD {
+    constructor() {
+      this.root = document.getElementById("game-hud");
+      this.elLevel = document.getElementById("hud-level");
+      this.elScore = document.getElementById("hud-score");
+      this.elStatus = document.getElementById("hud-status");
+      this.elEnclosedArea = document.getElementById("hud-enclosed-area");
+      this.elTargetArea = document.getElementById("hud-target-area");
+      this.elAreaBar = document.getElementById("hud-area-bar");
+      this.elTimer = document.getElementById("hud-timer");
+
+      this.state = {
+        level: 1,
+        score: 0,
+        targetArea: 1200,
+        enclosedArea: 0,
+        timeRemaining: 120,
+        status: "NOMINAL",
+      };
+
+      this.timerInterval = null;
+    }
+
+    show() {
+      this.root.hidden = false;
+      this.render();
+    }
+
+    hide() {
+      this.root.hidden = true;
+      this.stopTimer();
+    }
+
+    reset() {
+      this.update({
+        level: 1,
+        score: 0,
+        targetArea: 1200,
+        enclosedArea: 0,
+        timeRemaining: 120,
+        status: "NOMINAL",
+      });
+    }
+
+    /**
+     * Update one or more HUD fields and re-render.
+     * @param {Partial<typeof this.state>} patch
+     */
+    update(patch) {
+      Object.assign(this.state, patch);
+      this.render();
+    }
+
+    startTimer() {
+      this.stopTimer();
+      this.timerInterval = window.setInterval(() => {
+        if (this.state.timeRemaining > 0) {
+          this.state.timeRemaining -= 1;
+          if (this.state.timeRemaining <= 15 && this.state.status === "NOMINAL") {
+            this.state.status = "LOW TIME";
+          }
+          this.render();
+        } else {
+          this.state.status = "TIME EXPIRED";
+          this.render();
+          this.stopTimer();
+        }
+      }, 1000);
+    }
+
+    stopTimer() {
+      if (this.timerInterval !== null) {
+        clearInterval(this.timerInterval);
+        this.timerInterval = null;
+      }
+    }
+
+    formatTime(seconds) {
+      const clamped = Math.max(0, Math.floor(seconds));
+      const mins = String(Math.floor(clamped / 60)).padStart(2, "0");
+      const secs = String(clamped % 60).padStart(2, "0");
+      return `${mins}:${secs}`;
+    }
+
+    render() {
+      const { level, score, targetArea, enclosedArea, timeRemaining, status } =
+        this.state;
+
+      this.elLevel.textContent = String(level).padStart(2, "0");
+      this.elScore.textContent = score.toLocaleString();
+      this.elTargetArea.textContent = targetArea.toLocaleString();
+      this.elEnclosedArea.textContent = enclosedArea.toLocaleString();
+      this.elTimer.textContent = this.formatTime(timeRemaining);
+
+      const pct = targetArea > 0 ? Math.min(100, (enclosedArea / targetArea) * 100) : 0;
+      this.elAreaBar.style.width = `${pct.toFixed(1)}%`;
+
+      this.elStatus.textContent = status;
+      this.elStatus.classList.remove("status-nominal", "status-warning", "status-critical");
+      if (status === "NOMINAL" || status === "CHARGED") {
+        this.elStatus.classList.add("status-nominal");
+      } else if (status === "LOW TIME" || status === "ROUTING") {
+        this.elStatus.classList.add("status-warning");
+      } else {
+        this.elStatus.classList.add("status-critical");
+      }
+    }
+  }
+
+  /**
    * Manage Main Menu, Instructions, and Exit screen state transitions.
    */
-  function initMenu(app) {
+  function initMenu(app, hud) {
     const mainMenu = document.getElementById("main-menu");
     const instructionsModal = document.getElementById("instructions-modal");
     const exitScreen = document.getElementById("exit-screen");
@@ -347,6 +459,7 @@
 
     function openMainMenu() {
       app.setMode("menu");
+      hud.hide();
       hudMenuBtn.hidden = true;
       showOverlay(mainMenu);
     }
@@ -354,6 +467,9 @@
     function startGame() {
       app.setMode("active");
       showOverlay(null);
+      hud.reset();
+      hud.show();
+      hud.startTimer();
       hudMenuBtn.hidden = false;
     }
 
@@ -363,6 +479,7 @@
 
     function exitGame() {
       app.setMode("menu");
+      hud.hide();
       hudMenuBtn.hidden = true;
       window.close();
       showOverlay(exitScreen);
@@ -387,7 +504,10 @@
     if (!canvas) return;
 
     const app = new SubstationCanvas(canvas);
+    const hud = new GameHUD();
+    window.gameHUD = hud;
+
     app.init();
-    initMenu(app);
+    initMenu(app, hud);
   });
 })();

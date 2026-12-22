@@ -101,6 +101,56 @@
     </div>
   </div>
 
+  <!-- Victory Screen -->
+  <div id="victory-screen" class="overlay" role="dialog" aria-labelledby="victory-title" hidden>
+    <div class="menu-panel modal-panel">
+      <div class="panel-header">
+        <span class="status-dot"></span>
+        <span class="sector-tag">SECTOR ENERGIZED</span>
+      </div>
+
+      <h2 id="victory-title" class="modal-title">Level Complete</h2>
+      <p id="victory-message" class="exit-message">
+        Target territory area enclosed with precision.
+      </p>
+
+      <div class="modal-actions" style="gap: 12px;">
+        <button id="btn-victory-menu" class="menu-btn" type="button">
+          <span class="btn-label">Main Menu</span>
+        </button>
+        <button id="btn-next-level" class="menu-btn primary" type="button">
+          <span class="btn-prefix">&rarr;</span>
+          <span class="btn-label">Next Level</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Retry Screen -->
+  <div id="retry-screen" class="overlay" role="dialog" aria-labelledby="retry-title" hidden>
+    <div class="menu-panel modal-panel">
+      <div class="panel-header">
+        <span class="status-dot offline"></span>
+        <span class="sector-tag">CALIBRATION FAILED</span>
+      </div>
+
+      <h2 id="retry-title" class="modal-title">Mission Failed</h2>
+      <p id="retry-message" class="exit-message">
+        Enclosed territory did not match the required target area.
+      </p>
+
+      <div class="modal-actions" style="gap: 12px;">
+        <button id="btn-retry-menu" class="menu-btn" type="button">
+          <span class="btn-label">Main Menu</span>
+        </button>
+        <button id="btn-retry-level" class="menu-btn danger" type="button">
+          <span class="btn-prefix">&#8635;</span>
+          <span class="btn-label">Retry Level</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
   <!-- In-Game HUD -->
   <header id="game-hud" class="game-hud" aria-label="Substation Telemetry HUD" hidden>
     <div class="hud-group">
